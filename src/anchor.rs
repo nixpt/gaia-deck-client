@@ -90,3 +90,16 @@ impl Anchor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Regression: the build once had no TLS backend, so every https:// anchor failed with
+    /// "Unknown Scheme" while all local (http) tests passed. An https request to a closed port
+    /// must fail as a connection error, never as an unsupported scheme.
+    #[test]
+    fn https_is_supported() {
+        let e = super::Anchor::new("https://127.0.0.1:9").get("/x").unwrap_err();
+        let msg = format!("{e:#}");
+        assert!(!msg.contains("Unknown Scheme") && !msg.contains("TLS backend"), "{msg}");
+    }
+}
