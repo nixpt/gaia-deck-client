@@ -1,0 +1,905 @@
+{
+  "version": 1,
+  "description": "Shared gaia test vectors: docs/GAIA.md section 13 (the build) and the README next to this file are the spec these pin.",
+  "now": 1791374400000,
+  "nowISO": "2026-10-07T12:00:00.000Z",
+  "namespaces": {
+    "signature": "SSHSIG (ed25519). The signed message is the canonical JSON text; the SSHSIG namespace is deck12-edge/gaia-<type>@v1 with <type> in {card, attestation, cert, vouch, pin, rotation}",
+    "canonicalJson": "JSON with object keys sorted by UTF-16 code unit at every depth, no whitespace, arrays in order, numbers as integers, strings escaped as JSON.stringify does",
+    "did": "did:key:z + base58btc(0xed01 || 32-byte ed25519 public key)",
+    "cid": "sha256:<64 lowercase hex> of the exact bytes (a document's canonical text, or a bundle's bytes)"
+  },
+  "repo": {
+    "repoId": "sha256:44afc8fe03567006ada834be34de35239aac464c5380279da87cdcfc3f91c590",
+    "rootCommit": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb",
+    "graveyard": {
+      "digest": "sha256:945fcfc1f055876f38bcc8cd992e20d04f866be947961868f3b2a646af321f25",
+      "count": 1
+    }
+  },
+  "vectors": [
+    {
+      "id": "card-user",
+      "group": "valid",
+      "kind": "card",
+      "description": "a user card: root key certifies a node key; the node key signs the card",
+      "inputs": {
+        "card": "docs/card-user.json"
+      },
+      "expect": {
+        "ok": true,
+        "kind": "user",
+        "entity": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
+        "seq": 1
+      }
+    },
+    {
+      "id": "card-org",
+      "group": "valid",
+      "kind": "card",
+      "description": "an org card with a 2-of-3 admin set",
+      "inputs": {
+        "card": "docs/card-org.json"
+      },
+      "expect": {
+        "ok": true,
+        "kind": "org",
+        "entity": "did:key:z6MknAtCLDGCvQofoi8d7VQL3Q7ELiHEooA3cFgR45ZMXuaW",
+        "seq": 1
+      }
+    },
+    {
+      "id": "card-project",
+      "group": "valid",
+      "kind": "card",
+      "description": "a project card with a 2-of-3 maintainer set (D46)",
+      "inputs": {
+        "card": "docs/card-project.json"
+      },
+      "expect": {
+        "ok": true,
+        "kind": "project",
+        "entity": "did:key:z6MknQf94RgVv1V7Wn1zMRPb6BBCBf5vsuFs7shB6WrdCyXr",
+        "seq": 1
+      }
+    },
+    {
+      "id": "card-agent",
+      "group": "valid",
+      "kind": "card",
+      "description": "an agent card: the agent has no root of its own; its OWNER (alice) certifies it with cap entity.agent",
+      "inputs": {
+        "card": "docs/card-agent.json"
+      },
+      "expect": {
+        "ok": true,
+        "kind": "agent",
+        "entity": "did:key:z6MkiNkShogxikKKU1og9pXZNjYJiMnPSnCNDv6BpZsA9iFT",
+        "seq": 1
+      }
+    },
+    {
+      "id": "card-repo",
+      "group": "valid",
+      "kind": "card",
+      "description": "a repo card: public + publish, name = repo_id",
+      "inputs": {
+        "card": "docs/card-repo.json"
+      },
+      "expect": {
+        "ok": true,
+        "kind": "repo",
+        "entity": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
+        "seq": 1
+      }
+    },
+    {
+      "id": "publication-base",
+      "group": "valid",
+      "kind": "publication",
+      "description": "a public repo, first attestation: one base bundle; refs = main + tag v1; the graveyard is covered by a digest only",
+      "inputs": {
+        "repoCard": "docs/repo-card.json",
+        "attestation": "docs/attestation-1.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "repoId": "sha256:44afc8fe03567006ada834be34de35239aac464c5380279da87cdcfc3f91c590",
+        "seq": 1,
+        "refs": {
+          "refs/heads/main": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb",
+          "refs/tags/v1": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb"
+        },
+        "graveyard": {
+          "digest": "sha256:945fcfc1f055876f38bcc8cd992e20d04f866be947961868f3b2a646af321f25",
+          "count": 1
+        }
+      }
+    },
+    {
+      "id": "publication-incremental",
+      "group": "valid",
+      "kind": "publication",
+      "description": "second attestation, hash-chained to the first (prev), an INCREMENTAL bundle on top of the base; the increment's header lists only the changed ref",
+      "inputs": {
+        "repoCard": "docs/repo-card.json",
+        "attestation": "docs/attestation-2.json",
+        "prevAttestation": "docs/attestation-1.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
+          "sha256:3aaeb278f88e23cffe400fcf7fab83c7095452f5d6e7d4e4b733c8dab3463f4f": "bundles/incr.bundle"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "repoId": "sha256:44afc8fe03567006ada834be34de35239aac464c5380279da87cdcfc3f91c590",
+        "seq": 2,
+        "refs": {
+          "refs/heads/main": "d6a65c300a884258795d589c601d98a4d348469f",
+          "refs/tags/v1": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb"
+        },
+        "graveyard": {
+          "digest": "sha256:945fcfc1f055876f38bcc8cd992e20d04f866be947961868f3b2a646af321f25",
+          "count": 1
+        }
+      }
+    },
+    {
+      "id": "card-forged-text",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a forged card: the text was edited after signing (handle alice -> admin)",
+      "inputs": {
+        "card": "docs/card-forged-text.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-signature"
+      }
+    },
+    {
+      "id": "card-not-canonical",
+      "group": "invalid",
+      "kind": "card",
+      "description": "the same content with a space after a comma: valid JSON, but not the canonical text that was signed",
+      "inputs": {
+        "card": "docs/card-not-canonical.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "not-canonical"
+      }
+    },
+    {
+      "id": "card-node-certified-by-another-root",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a node certified by another root: the certificate names mallory's root, the card claims alice's",
+      "inputs": {
+        "card": "docs/card-node-certified-by-another-root.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-cert"
+      }
+    },
+    {
+      "id": "card-wrong-cert-capability",
+      "group": "invalid",
+      "kind": "card",
+      "description": "the node certificate has cap entity.agent instead of entity.node",
+      "inputs": {
+        "card": "docs/card-wrong-cert-capability.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-cert"
+      }
+    },
+    {
+      "id": "card-cert-for-another-node",
+      "group": "invalid",
+      "kind": "card",
+      "description": "the certificate is for a different node key than the one that signed the card",
+      "inputs": {
+        "card": "docs/card-cert-for-another-node.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-cert"
+      }
+    },
+    {
+      "id": "card-certificate-expired",
+      "group": "invalid",
+      "kind": "card",
+      "description": "the node certificate expired before the verification time",
+      "inputs": {
+        "card": "docs/card-certificate-expired.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "cert-expired"
+      }
+    },
+    {
+      "id": "card-expired",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a card whose expMs is in the past at verification time",
+      "inputs": {
+        "card": "docs/card-expired.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "expired"
+      }
+    },
+    {
+      "id": "card-from-the-future",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a card issued more than 5 minutes in the future",
+      "inputs": {
+        "card": "docs/card-from-the-future.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-times"
+      }
+    },
+    {
+      "id": "card-lives-too-long",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a card claiming a life of 100 days (the limit is 90)",
+      "inputs": {
+        "card": "docs/card-lives-too-long.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-times"
+      }
+    },
+    {
+      "id": "card-bad-next-root",
+      "group": "invalid",
+      "kind": "card",
+      "description": "next_root_hash is not sha256:<64 hex>",
+      "inputs": {
+        "card": "docs/card-bad-next-root.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-next-root"
+      }
+    },
+    {
+      "id": "card-unknown-kind",
+      "group": "invalid",
+      "kind": "card",
+      "description": "kind is not one of user, org, project, agent, repo, deck",
+      "inputs": {
+        "card": "docs/card-unknown-kind.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-kind"
+      }
+    },
+    {
+      "id": "card-org-threshold-too-high",
+      "group": "invalid",
+      "kind": "card",
+      "description": "an org card whose admin threshold (3) exceeds the number of admin keys (1)",
+      "inputs": {
+        "card": "docs/card-org-threshold-too-high.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-threshold"
+      }
+    },
+    {
+      "id": "card-agent-owner-cert-forged",
+      "group": "invalid",
+      "kind": "card",
+      "description": "an agent card whose owner certificate was signed by someone else (mallory), not by the named owner (alice)",
+      "inputs": {
+        "card": "docs/card-agent-owner-cert-forged.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-cert"
+      }
+    },
+    {
+      "id": "card-agent-owner-cert-wrong-cap",
+      "group": "invalid",
+      "kind": "card",
+      "description": "an agent card whose owner certificate has cap entity.node instead of entity.agent",
+      "inputs": {
+        "card": "docs/card-agent-owner-cert-wrong-cap.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-cert"
+      }
+    },
+    {
+      "id": "card-wrong-document-type",
+      "group": "invalid",
+      "kind": "card",
+      "description": "an ATTESTATION presented as a card: the type tag and the signature namespace differ",
+      "inputs": {
+        "card": "docs/card-wrong-document-type.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-type"
+      }
+    },
+    {
+      "id": "chain-update",
+      "group": "valid",
+      "kind": "chain",
+      "description": "a plain update: same root, seq 2, prev = sha256 of the previous card's canonical text",
+      "inputs": {
+        "cards": [
+          "docs/chain-update-1.json",
+          "docs/chain-update-2.json"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "entity": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
+        "root": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
+        "seq": 2
+      }
+    },
+    {
+      "id": "chain-prerotation",
+      "group": "valid",
+      "kind": "chain",
+      "description": "D24 pre-rotation: card 1 committed to sha256(next root DID); card 2 is signed under the NEW root, which signs the rotation statement. The entity id stays the inception root",
+      "inputs": {
+        "cards": [
+          "docs/chain-prerotation-1.json",
+          "docs/chain-prerotation-2.json"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "entity": "did:key:z6MkpaUimD338UYopdJegd2cEjf3iWbKeyAkfTKa6V28bw3s",
+        "root": "did:key:z6MkvyRfUcA1Se3oGmfCw4cNRsd1ZdxfQp9TumiXRwGN4xKQ",
+        "seq": 2
+      }
+    },
+    {
+      "id": "chain-threshold-rotation",
+      "group": "valid",
+      "kind": "chain",
+      "description": "D46: the project root holder is gone; 2 of the 3 maintainers named in card 1 sign the rotation to a new root",
+      "inputs": {
+        "cards": [
+          "docs/chain-threshold-rotation-1.json",
+          "docs/chain-threshold-rotation-2.json"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "entity": "did:key:z6MknQf94RgVv1V7Wn1zMRPb6BBCBf5vsuFs7shB6WrdCyXr",
+        "root": "did:key:z6Mkof4XRzox1B8FveYANYSC11JQ9ey6KeVQaB7EKUnzWkFy",
+        "seq": 2
+      }
+    },
+    {
+      "id": "chain-root-hijack",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "ROOT HIJACK: mallory publishes seq 2 for alice's entity under mallory's own (valid) root, with no rotation statement",
+      "inputs": {
+        "cards": [
+          "docs/chain-root-hijack-1.json",
+          "docs/chain-root-hijack-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "root-changed"
+      }
+    },
+    {
+      "id": "chain-rotation-not-committed",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "a rotation to a root the previous card never committed to (even with a valid statement by that new root)",
+      "inputs": {
+        "cards": [
+          "docs/chain-rotation-not-committed-1.json",
+          "docs/chain-rotation-not-committed-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "rotation-not-committed"
+      }
+    },
+    {
+      "id": "chain-rotation-bad-signature",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "the committed new root is named, but the rotation statement is signed by another key",
+      "inputs": {
+        "cards": [
+          "docs/chain-rotation-bad-signature-1.json",
+          "docs/chain-rotation-bad-signature-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-rotation"
+      }
+    },
+    {
+      "id": "chain-threshold-not-met",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "D46 rotation with 1 approval where the threshold is 2",
+      "inputs": {
+        "cards": [
+          "docs/chain-threshold-not-met-1.json",
+          "docs/chain-threshold-not-met-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "threshold-not-met"
+      }
+    },
+    {
+      "id": "chain-threshold-non-maintainers",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "D46 rotation approved by 2 keys that are NOT maintainers of card 1",
+      "inputs": {
+        "cards": [
+          "docs/chain-threshold-non-maintainers-1.json",
+          "docs/chain-threshold-non-maintainers-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "threshold-not-met"
+      }
+    },
+    {
+      "id": "chain-threshold-duplicate-approver",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "D46 rotation where one maintainer signs twice (counts once)",
+      "inputs": {
+        "cards": [
+          "docs/chain-threshold-duplicate-approver-1.json",
+          "docs/chain-threshold-duplicate-approver-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "threshold-not-met"
+      }
+    },
+    {
+      "id": "chain-rollback",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "ROLLBACK: after seq 2 the same seq 1 card is served again",
+      "inputs": {
+        "cards": [
+          "docs/chain-rollback-1.json",
+          "docs/chain-rollback-2.json",
+          "docs/chain-rollback-3.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "rollback"
+      }
+    },
+    {
+      "id": "chain-skipped-seq",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "seq jumps from 1 to 3",
+      "inputs": {
+        "cards": [
+          "docs/chain-skipped-seq-1.json",
+          "docs/chain-skipped-seq-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-chain"
+      }
+    },
+    {
+      "id": "chain-wrong-prev",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "seq 2 whose prev is not the hash of seq 1",
+      "inputs": {
+        "cards": [
+          "docs/chain-wrong-prev-1.json",
+          "docs/chain-wrong-prev-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-chain"
+      }
+    },
+    {
+      "id": "chain-first-card-not-seq-1",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "a first card that claims seq 2",
+      "inputs": {
+        "cards": [
+          "docs/chain-first-card-not-seq-1-1.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-seq"
+      }
+    },
+    {
+      "id": "chain-first-card-foreign-entity",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "a first card whose entity is not its own root",
+      "inputs": {
+        "cards": [
+          "docs/chain-first-card-foreign-entity-1.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-entity"
+      }
+    },
+    {
+      "id": "chain-entity-changes",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "seq 2 names a different entity than seq 1",
+      "inputs": {
+        "cards": [
+          "docs/chain-entity-changes-1.json",
+          "docs/chain-entity-changes-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-entity",
+        "anchorCode": "bad-seq",
+        "note": "a reader walking the chain sees the entity change (bad-entity); an anchor files cards under their entity, so to it this is a first card for a NEW entity claiming seq 2 (bad-seq). Both refuse."
+      }
+    },
+    {
+      "id": "publication-private-repo",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a PRIVATE repo: the repo card says visibility private. Private repos never reach gaia (D30)",
+      "inputs": {
+        "repoCard": "docs/publication-private-repo-card.json",
+        "attestation": "docs/publication-private-repo-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "not-public"
+      }
+    },
+    {
+      "id": "publication-no-publish-flag",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "public visibility but the explicit publish flag is false",
+      "inputs": {
+        "repoCard": "docs/publication-no-publish-flag-card.json",
+        "attestation": "docs/publication-no-publish-flag-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "not-public"
+      }
+    },
+    {
+      "id": "publication-forged-attestation",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "an attestation whose refs were edited after signing (main now points at a commit the forger controls)",
+      "inputs": {
+        "repoCard": "docs/publication-forged-attestation-card.json",
+        "attestation": "docs/publication-forged-attestation-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-signature"
+      }
+    },
+    {
+      "id": "publication-attestation-node-certified-by-another-root",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "an attestation whose node is certified by another root than the one it claims",
+      "inputs": {
+        "repoCard": "docs/publication-attestation-node-certified-by-another-root-card.json",
+        "attestation": "docs/publication-attestation-node-certified-by-another-root-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-cert"
+      }
+    },
+    {
+      "id": "publication-attestation-from-another-entity",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a perfectly valid attestation for the same repo_id, but from a different entity than the repo card's",
+      "inputs": {
+        "repoCard": "docs/publication-attestation-from-another-entity-card.json",
+        "attestation": "docs/publication-attestation-from-another-entity-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-entity"
+      }
+    },
+    {
+      "id": "publication-deck-refs-in-attestation",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "the attestation's refs include a graveyard ref: gaia publishes heads and tags only (D47)",
+      "inputs": {
+        "repoCard": "docs/publication-deck-refs-in-attestation-card.json",
+        "attestation": "docs/publication-deck-refs-in-attestation-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "non-public-ref"
+      }
+    },
+    {
+      "id": "publication-deck-refs-in-bundle",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a bundle whose header carries refs/deck/graveyard/...: graveyard objects stay home even if the attestation itself is clean",
+      "inputs": {
+        "repoCard": "docs/publication-deck-refs-in-bundle-card.json",
+        "attestation": "docs/publication-deck-refs-in-bundle-attestation.json",
+        "bundles": {
+          "sha256:121f7de58c6505f9a7d172d8bfbf18dc51724161823f5257aeae99540a436730": "bundles/leaky-deck-refs.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "non-public-ref"
+      }
+    },
+    {
+      "id": "publication-no-graveyard-digest",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "an attestation without the graveyard {digest, count} (D47: digests, never objects, but the digest is mandatory)",
+      "inputs": {
+        "repoCard": "docs/publication-no-graveyard-digest-card.json",
+        "attestation": "docs/publication-no-graveyard-digest-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "no-graveyard-digest"
+      }
+    },
+    {
+      "id": "publication-swapped-bundle",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "the bundle bytes served under the attested CID are ANOTHER perfectly valid bundle (a rogue mirror swapping content)",
+      "inputs": {
+        "repoCard": "docs/publication-swapped-bundle-card.json",
+        "attestation": "docs/publication-swapped-bundle-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/other-unrelated.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "cid-mismatch"
+      }
+    },
+    {
+      "id": "publication-altered-bundle-bytes",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "one byte of the base bundle flipped in transit: the bytes no longer hash to the attested CID",
+      "inputs": {
+        "repoCard": "docs/publication-altered-bundle-bytes-card.json",
+        "attestation": "docs/publication-altered-bundle-bytes-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base-altered.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "cid-mismatch"
+      }
+    },
+    {
+      "id": "publication-wrong-cid",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "the attestation names a CID that the served (honest) bundle does not have",
+      "inputs": {
+        "repoCard": "docs/publication-wrong-cid-card.json",
+        "attestation": "docs/publication-wrong-cid-attestation.json",
+        "bundles": {
+          "sha256:8289ae260051b6b3580defd55f30c99ceba8d0daffd1c7dcbd86497e2801eca3": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "cid-mismatch"
+      }
+    },
+    {
+      "id": "publication-wrong-size",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "the attested byte size differs from the bundle's actual size",
+      "inputs": {
+        "repoCard": "docs/publication-wrong-size-card.json",
+        "attestation": "docs/publication-wrong-size-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-bundle"
+      }
+    },
+    {
+      "id": "publication-corrupt-pack",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a CORRUPT pack whose CID the home honestly attested: the CID matches the bytes, the pack's own SHA-1 trailer does not",
+      "inputs": {
+        "repoCard": "docs/publication-corrupt-pack-card.json",
+        "attestation": "docs/publication-corrupt-pack-attestation.json",
+        "bundles": {
+          "sha256:53766e11ee8c2c1c68887c67ec840bf419a9adc1533f3455e3fb6bbd4cf10145": "bundles/base-corrupt-pack.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-bundle"
+      }
+    },
+    {
+      "id": "publication-refs-mismatch",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "the attested ref state is not what the bundle unbundles to (the attested main points at a commit the bundle does not unbundle to)",
+      "inputs": {
+        "repoCard": "docs/publication-refs-mismatch-card.json",
+        "attestation": "docs/publication-refs-mismatch-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "refs-mismatch"
+      }
+    },
+    {
+      "id": "publication-stale",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a valid attestation verified after its freshness window (expMs) has passed (D26)",
+      "now": 1791399600000,
+      "inputs": {
+        "repoCard": "docs/publication-stale-card.json",
+        "attestation": "docs/publication-stale-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "stale"
+      }
+    },
+    {
+      "id": "publication-rollback",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "ROLLBACK: the reader already saw attestation seq 5; the anchor serves seq 2",
+      "inputs": {
+        "repoCard": "docs/publication-rollback-card.json",
+        "attestation": "docs/publication-rollback-attestation.json",
+        "prevAttestation": "docs/attestation-1.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
+          "sha256:3aaeb278f88e23cffe400fcf7fab83c7095452f5d6e7d4e4b733c8dab3463f4f": "bundles/incr.bundle"
+        },
+        "seen": 5
+      },
+      "expect": {
+        "ok": false,
+        "code": "rollback"
+      }
+    },
+    {
+      "id": "publication-broken-chain-link",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "attestation 2 whose prev is not the hash of the previous attestation it is shown with",
+      "inputs": {
+        "repoCard": "docs/publication-broken-chain-link-card.json",
+        "attestation": "docs/publication-broken-chain-link-attestation.json",
+        "prevAttestation": "docs/attestation-1.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
+          "sha256:3aaeb278f88e23cffe400fcf7fab83c7095452f5d6e7d4e4b733c8dab3463f4f": "bundles/incr.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-chain"
+      }
+    },
+    {
+      "id": "publication-card-expired",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a repo card that has expired at verification time",
+      "inputs": {
+        "repoCard": "docs/publication-card-expired-card.json",
+        "attestation": "docs/publication-card-expired-attestation.json",
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "expired"
+      }
+    }
+  ]
+}

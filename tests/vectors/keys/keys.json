@@ -1,0 +1,179 @@
+{
+  "note": "TEST KEYS ONLY. Private keys are OpenSSH ed25519 files in this directory, published so an implementation can reproduce every signature. Never use them for anything real.",
+  "keys": {
+    "alice-root": {
+      "did": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM4ehWrNWVmz5P3dWtJv1kswKN4TnSHC6BZZW70VA87a alice-root",
+      "fingerprint": "SHA256:BJ5+ukFuYeDH24s90XCWdFWbDsjYG8o9F/1/BY4BAds",
+      "privateKey": "keys/alice-root"
+    },
+    "alice-node": {
+      "did": "did:key:z6MkiwNbXis2q3GAHKSfeg94baGuJYKQUuZHYipG3qpU9wKk",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEKias/K3crv/PuuqWnrFBdm9LxDLz19zelTZ6EXsaYn alice-node",
+      "fingerprint": "SHA256:mZ0dGSpFoDf1xjnYjnqbiOJKPeKTRKvoVNexYDvyEBo",
+      "privateKey": "keys/alice-node"
+    },
+    "alice-next": {
+      "did": "did:key:z6Mknkux2WQJhFhReZqz3EP3ftVXjdSyPrsaMWanmUg9AAoZ",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHtjOjhtgs7PKhg3hVDlL22SeHVpQoWbnAWmT4DlmYHY alice-next",
+      "fingerprint": "SHA256:aF4k5p0toDY0cLFjLvjokRMMGzLqcWGTr8bjN5sfqYk",
+      "privateKey": "keys/alice-next"
+    },
+    "acme-root": {
+      "did": "did:key:z6MknAtCLDGCvQofoi8d7VQL3Q7ELiHEooA3cFgR45ZMXuaW",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHKrf1TBk4x9fxHiP/152V2JqGoqIbjMeJL3i5BxEjNX acme-root",
+      "fingerprint": "SHA256:+4DXM6U5xtqM9rbisyGHObAGlxXIOW3PvPaVBT/Dbyw",
+      "privateKey": "keys/acme-root"
+    },
+    "acme-node": {
+      "did": "did:key:z6MkwC4Br6rdnmeG7yrvHRP1kF8a4ULNGhU9FGQitqPe9ow1",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPixjuECW2xdAJ8N7Sp5BUGs7i5JsNg+lRbb2+4582eE acme-node",
+      "fingerprint": "SHA256:KmQsPGR2VZuBMXlg1Qu1aYVOl+fyQQV2BGcCVadxecY",
+      "privateKey": "keys/acme-node"
+    },
+    "acme-next": {
+      "did": "did:key:z6MkiCVxxd9JzBB43mMkPvYRoeEwim5KJx27CqJaY6q54Hnt",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemxm72zTzN5/FIEu67WZE0x3pRpCGqx+UOCrl3zoUd acme-next",
+      "fingerprint": "SHA256:LHNQ0vmX8rdx6lqyQJOP2boKfJ3cpx/driC7Jilv2lk",
+      "privateKey": "keys/acme-next"
+    },
+    "acme-admin1": {
+      "did": "did:key:z6Mkonwh2fSxZEjRr8mkz8myUrurjiQmVKEkMnQ7XkNGGTgp",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIrEC4Vm+iNGxjQN1C416DymOSro9e54IIchw2R+avjV acme-admin1",
+      "fingerprint": "SHA256:9p6Ig/peFN8peOxer/kLpCNdqN1yA7cURPh7HbUfdZQ",
+      "privateKey": "keys/acme-admin1"
+    },
+    "acme-admin2": {
+      "did": "did:key:z6MkgSNCcTBG18VUxmg8Cxef5SHXMy1s6DuQvPq8kf3Stcpf",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB18wMzEj6936jEjSpUnoJEUlFdOw1n1dgfOsec/1GaA acme-admin2",
+      "fingerprint": "SHA256:GZXfUh1TuO6WxDCeBQOSvUsxAJzf09Jx0guHIi/Cx9A",
+      "privateKey": "keys/acme-admin2"
+    },
+    "acme-admin3": {
+      "did": "did:key:z6MkqXzKsgSZ4cDisGwQBvLXJje6dfstQN5N8RabgBYi2WUp",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKSmr7kzmIm2zKFGujwq4LtqzvpSlyXKe0ft2DwiTE95 acme-admin3",
+      "fingerprint": "SHA256:0vGTS/PdQ7NJ6W934ajT37r85YDXyw1JigHnuKqYfrI",
+      "privateKey": "keys/acme-admin3"
+    },
+    "tinyparse-root": {
+      "did": "did:key:z6MknQf94RgVv1V7Wn1zMRPb6BBCBf5vsuFs7shB6WrdCyXr",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHYy3aOJRPzsnw+o5lpgPUVC2VgQUG2jNZHBWTQusBw1 tinyparse-root",
+      "fingerprint": "SHA256:Q+IPTqKjF8o8LSngRtGfNEe/oetep5la7qqRT9KLdeo",
+      "privateKey": "keys/tinyparse-root"
+    },
+    "tinyparse-node": {
+      "did": "did:key:z6MkutK4xAuecYji33rwcrDiu3nCaxF3Y9ELHxZfC7zqjTjP",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOVKPiWZIQtrLapVaPPTplxLbDjPjebBChXOxTR0xLhy tinyparse-node",
+      "fingerprint": "SHA256:919bwyg1GbugvObV34vIMTScRkS9zuynKylLXAyZFRo",
+      "privateKey": "keys/tinyparse-node"
+    },
+    "tinyparse-next": {
+      "did": "did:key:z6Mkhxg5tHmJ8LraTHHiEFyS41ifbEFpHjRTzqW89WshjN78",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDQcFfoTq2GIE8gZ9Ls5W25bm6XW4aL0f9bKWYI8mE3n tinyparse-next",
+      "fingerprint": "SHA256:ap9EkM7VZFwmSl2BIMlmwiTNNZ0/AfOehPVnbT1PCss",
+      "privateKey": "keys/tinyparse-next"
+    },
+    "tinyparse-new-root": {
+      "did": "did:key:z6Mkof4XRzox1B8FveYANYSC11JQ9ey6KeVQaB7EKUnzWkFy",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIi/IFiJrXoywOUJGCKe6bx98qlFtP0M1wM8ZCEb6FNo tinyparse-new-root",
+      "fingerprint": "SHA256:vQeKazrmguw2/hwtQr9UT8519akSr9wvcbzQixe71wQ",
+      "privateKey": "keys/tinyparse-new-root"
+    },
+    "tinyparse-new-node": {
+      "did": "did:key:z6Mktj5ytCbC8kPgyLwU3bPsaEULekkTiRhYmVCVPdh3NJpR",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINQRh9U2v7oeureyxy+kQI5nStWEWSLnwOJdq/iMWUyK tinyparse-new-node",
+      "fingerprint": "SHA256:1tNje4LXn87izVmrLrDKcxz3JlPnG4aux7qyZVm1RX4",
+      "privateKey": "keys/tinyparse-new-node"
+    },
+    "m1": {
+      "did": "did:key:z6Mkf2Ba8g7tFyLMMbiQuKf6Bmb1dx5zquvcZ1vwkxvmDEo3",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAhvG8yun3gWZYjrsFKt8igMeLzSReq0DX1NrOADsqtC m1",
+      "fingerprint": "SHA256:LwfAF1lDQonj+sYV9Geyx7Nn4i/U5PMszQX5k+ML/lI",
+      "privateKey": "keys/m1"
+    },
+    "m2": {
+      "did": "did:key:z6MkqH3phmPLsTwBwrP1jbr8ug2jMQA52D6XyCMERAwUfBds",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKDS7ayEgGqt0ufy9DxrmACp1vEYbFSSnVRF9ETc7JNi m2",
+      "fingerprint": "SHA256:3GDIfbqMo7y+cWkwz3bjQzdR9RAN12xGTtI4rDNJibY",
+      "privateKey": "keys/m2"
+    },
+    "m3": {
+      "did": "did:key:z6MkomCNiGQefM9VpXPgWUkCbMKmBPhnArbSwZdgVoNb9RPU",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIpRfKIbXyLpH4cpw6QtfViWBttlj7G1vkJapKjkrSh3 m3",
+      "fingerprint": "SHA256:py4tqUpl2Bj16s1NuJV+/BDlt6wT9CVHUHYFK1XPIHk",
+      "privateKey": "keys/m3"
+    },
+    "resolver-agent": {
+      "did": "did:key:z6MkiNkShogxikKKU1og9pXZNjYJiMnPSnCNDv6BpZsA9iFT",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDpG9DXx+nkstI3m9DWjqYe+GYC+11iOvJ12M/ZLVgOa resolver-agent",
+      "fingerprint": "SHA256:Vgko4avgigl2P+i2chFAPS/i3k6nAPaxrecqpGxnNyw",
+      "privateKey": "keys/resolver-agent"
+    },
+    "carol-root": {
+      "did": "did:key:z6MkpaUimD338UYopdJegd2cEjf3iWbKeyAkfTKa6V28bw3s",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJZuRFthjQ2w83+CjHp1O/LGvAvuialyYgEaGEoQyDEe carol-root",
+      "fingerprint": "SHA256:E7oxeRAKDPf77my5e/ghTGNjop+t0nUevHTTq6xTPRM",
+      "privateKey": "keys/carol-root"
+    },
+    "carol-node": {
+      "did": "did:key:z6MkmMerXqxs2DUQRiy3axLmANHSK4wQfGt3vrZzZCj1Kycn",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGaSHT3njCqdr+BWbq53VlzppFXbSc9vuSVNgREME8TL carol-node",
+      "fingerprint": "SHA256:hcsQuIjS66L603Hht1pFBkvEa/M6YzUFkl0vCc2HuFM",
+      "privateKey": "keys/carol-node"
+    },
+    "carol-root2": {
+      "did": "did:key:z6MkvyRfUcA1Se3oGmfCw4cNRsd1ZdxfQp9TumiXRwGN4xKQ",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPV1Sn+tJe5PR8tn5DdCkiBoCTnguhgZBikmdZbK/MGP carol-root2",
+      "fingerprint": "SHA256:/n9WF251wsXiUbnE3P0IdOPK8Wra2Pbw+7isc1rl7Ak",
+      "privateKey": "keys/carol-root2"
+    },
+    "carol-node2": {
+      "did": "did:key:z6MkjcQzp3Ce5iZbw1tP7nb7LR7Pzsy8UCrYTB2nXoY85oi6",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEyiyLg3pAV5SE6E4j8ZANl9Ira54u9IKeaFo1U9CHG3 carol-node2",
+      "fingerprint": "SHA256:wsiisMRTjK5vTY68rI7wJ+nWACXqSkIChmtnlORvSTs",
+      "privateKey": "keys/carol-node2"
+    },
+    "carol-next2": {
+      "did": "did:key:z6Mkpk96YYfw6yM2ff4mAoqHgXKffBMayKWx9feF6axEPQbb",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJjn4rtCSAaarOHOfSIGrbvN4DlroQxAWYFLh8+BTV9y carol-next2",
+      "fingerprint": "SHA256:Sg2hI9KomgS1PEwfM4okBlfwMKJvVxExoqJnMxQJckM",
+      "privateKey": "keys/carol-next2"
+    },
+    "mallory-root": {
+      "did": "did:key:z6Mkm7fZAQGcUxFHPUxpnYMdDBTa7d4pGJ6Xv5pYUUP51BJP",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGL8xmU2PxIVmQvxDeLT2oihx7C7Swrd+Vi26IfYRFiY mallory-root",
+      "fingerprint": "SHA256:Own7squA9SifULzjSMhh/Hb4h91rAJoInRFTAaSkukg",
+      "privateKey": "keys/mallory-root"
+    },
+    "mallory-node": {
+      "did": "did:key:z6Mkm9EY9dRikGHeQGX87DmnX1ijNQZqpbj8tBTvcFRDDwr5",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNjpjWVvYrVD/jx1ZD0yS2+1h29gxx1PwFMQ+s1ed5W mallory-node",
+      "fingerprint": "SHA256:O+iNDFuLW/ygpOp50C+AjY/CycYz5zKJvu2PqKMjtGQ",
+      "privateKey": "keys/mallory-node"
+    },
+    "mallory-next": {
+      "did": "did:key:z6Mki6k4FqPEQ3R2MSFus3w55LNk3zVVqXd1Za9gxpSEc3x5",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDYtOS/UwWi4WjY5MdE9lP30yTbbrx5+HUPxhwENcILq mallory-next",
+      "fingerprint": "SHA256:yzCvM75LxTRnw7afvBMD0FTH1ZEQfv+40M2M4oAt4rM",
+      "privateKey": "keys/mallory-next"
+    },
+    "other-root": {
+      "did": "did:key:z6MkqeFx4unG4mKxaz1gTnuwXngwLGKdP2idVpZ7QvHBgcwC",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKZB1mEVMjVQ80x4NKiGMrhF+KdAw7PrvE/oN+CIKe+r other-root",
+      "fingerprint": "SHA256:t+WK6nWxYTprolcnS+s/yZpO4rLYOHvEDtUL31h1Egg",
+      "privateKey": "keys/other-root"
+    },
+    "other-node": {
+      "did": "did:key:z6MkiiBcMTyCmQ4e7e7iWbAFS6ooiEdrrEcwPrW1D3K3qjib",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID9Bce0FuzB1yexXiO9J6S26bkdx045d+pHC0QaR5Si0 other-node",
+      "fingerprint": "SHA256:umOyzSlmyGWgY1746+64QaDqNwBU0p4Bod5mXyid3f8",
+      "privateKey": "keys/other-node"
+    },
+    "other-next": {
+      "did": "did:key:z6MkoiNDLRtKEwUaBZnGQ9QytQ1ahYB483XVx8GZA3wbxh83",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIImX3mC+JL8PDnH/Ve0+Z5vu1NowgqpT1etvtUvL+j6w other-next",
+      "fingerprint": "SHA256:Cm1oG0PBhgVnB4fDrGs/z6A40vJc863Q3TjI5r8Z/wM",
+      "privateKey": "keys/other-next"
+    }
+  }
+}

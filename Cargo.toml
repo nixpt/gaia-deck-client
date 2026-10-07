@@ -1,0 +1,32 @@
+[package]
+name = "gaia-deck"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "A small, independent client for gaia: signed cards, public-repo bundles, fail-closed verification"
+rust-version = "1.80"
+
+[lib]
+name = "gaia_deck"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gaia-deck"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+bs58 = "0.5"
+clap = { version = "4", features = ["derive"] }
+ed25519-dalek = { version = "2.2", features = ["rand_core"] }
+getrandom = "0.2"
+hex = "0.4"
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+tempfile = "3"
+ureq = { version = "2.12", default-features = false, features = ["json"] }
+
+[profile.release]
+strip = true
