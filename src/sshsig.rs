@@ -118,7 +118,6 @@ pub fn verify(armored: &str, namespace: &str, message: &[u8], expected: &Verifyi
     }
     let hash_alg = match hash_alg {
         b"sha512" => "sha512",
-        b"sha256" => "sha256",
         _ => bail!("unsupported SSHSIG hash algorithm"),
     };
     let mut sr = Reader(sigblob);

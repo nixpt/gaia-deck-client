@@ -347,10 +347,8 @@ fn bundle_ref(v: &Value, base: bool) -> R<BundleRef> {
 pub fn attestation_doc(sd: &Signed, now_ms: i64) -> R<Attestation> {
     let pre = canonical(sd)?;
     let issued = pre.get("issuedMs").and_then(Value::as_i64).unwrap_or(0);
-    // The node cert must cover the attestation's issue time; whether the attestation itself is
-    // live is the `stale` check below.
-    let _ = now_ms;
-    let m = signed_doc(sd, "gaia-attestation", "attestation", issued)?;
+    // Vectors README publication step 2: the node cert must be unexpired at now.
+    let m = signed_doc(sd, "gaia-attestation", "attestation", now_ms)?;
     let mut refs = BTreeMap::new();
     if let Some(r) = m.get("refs").and_then(Value::as_object) {
         for (k, v) in r {
