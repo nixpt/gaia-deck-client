@@ -42,6 +42,7 @@ fn run(v: &Value, now: i64) -> Result<Value, verify::Refusal> {
                 &load(inputs["repoCard"].as_str().unwrap()),
                 &load(inputs["attestation"].as_str().unwrap()),
                 prev.as_ref(),
+                true,
                 inputs.get("seen").and_then(Value::as_i64),
                 now,
                 repo.path(),

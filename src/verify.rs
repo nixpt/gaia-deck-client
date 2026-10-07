@@ -495,6 +495,7 @@ pub fn publication(
     repo_card: &Signed,
     att: &Signed,
     prev: Option<&Signed>,
+    prev_required: bool,
     seen: Option<i64>,
     now_ms: i64,
     repo: &Path,
@@ -518,6 +519,7 @@ pub fn publication(
                 return refuse("bad-chain", "prev is not the CID of an older attestation of this repo");
             }
         }
+        (Some(_), None) if !prev_required => {}
         (Some(_), None) => return refuse("bad-chain", "prev given but the previous attestation is not available"),
     }
     let refs = bundles(&a, repo, fetch)?; // 9, 10

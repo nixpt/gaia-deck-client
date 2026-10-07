@@ -9,6 +9,7 @@ pub mod did;
 pub mod doc;
 pub mod git;
 pub mod keys;
+pub mod ops;
 pub mod sshsig;
 pub mod state;
 pub mod verify;
