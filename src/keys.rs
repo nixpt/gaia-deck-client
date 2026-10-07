@@ -82,19 +82,39 @@ pub fn write_secret_file(p: &Path, key: &SigningKey) -> Result<()> {
     Ok(())
 }
 
+/// Put a key into secure-env WITHOUT the secret ever being on a command line (argv is
+/// world-readable in /proc): `secure-env import -y /dev/stdin` reads `NAME=hex` from a pipe.
+/// Refuses to overwrite an existing name, then reads the key back and checks its PUBLIC key.
+fn store_secure_env(name: &str, key: &SigningKey) -> Result<Vault> {
+    let exists = Command::new("secure-env").args(["get", "-n", name]).stdin(Stdio::null())
+        .stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+    if exists {
+        bail!("secure-env already holds {name}; refusing to overwrite a key");
+    }
+    let mut child = Command::new("secure-env").args(["import", "-y", "/dev/stdin"])
+        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()
+        .context("running secure-env")?;
+    child.stdin.take().unwrap().write_all(format!("{name}={}\n", hex::encode(key.to_bytes())).as_bytes())?;
+    let out = child.wait_with_output()?;
+    if !out.status.success() {
+        bail!("secure-env import of {name} failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    let v = Vault::SecureEnv(name.to_string());
+    let back = v.load().with_context(|| format!("reading {name} back from secure-env"))?;
+    if back.verifying_key() != key.verifying_key() {
+        bail!("secure-env returned a different key for {name}");
+    }
+    Ok(v)
+}
+
 /// Store a key in the vault. `mode`: "secure-env", "file" or "auto" (secure-env if it works
 /// non-interactively, else a 0600 file with a loud warning).
 pub fn store(mode: &str, name: &str, dir: &Path, key: &SigningKey) -> Result<Vault> {
     if mode == "secure-env" || mode == "auto" {
-        let ok = Command::new("secure-env")
-            .args(["set", name, &hex::encode(key.to_bytes())])
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-            .status().map(|s| s.success()).unwrap_or(false);
-        if ok {
-            return Ok(Vault::SecureEnv(name.to_string()));
-        }
-        if mode == "secure-env" {
-            bail!("secure-env set {name} failed (is SECURE_ENV_PASSWORD_FILE set?)");
+        match store_secure_env(name, key) {
+            Ok(v) => return Ok(v),
+            Err(e) if mode == "secure-env" => return Err(e),
+            Err(_) => {}
         }
     }
     let p = dir.join(format!("{}.key", name.to_lowercase()));

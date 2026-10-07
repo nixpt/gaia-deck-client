@@ -38,6 +38,9 @@ enum Cmd {
         /// auto (secure-env if usable, else a 0600 file), secure-env, or file.
         #[arg(long, default_value = "auto")]
         vault: String,
+        /// Vault key-name prefix: keys are stored as <prefix>ROOT_<tag> and <prefix>NEXT_ROOT_<tag>.
+        #[arg(long, default_value = "GAIA_DECK_")]
+        key_prefix: String,
         #[arg(long)]
         force: bool,
     },
@@ -125,7 +128,7 @@ fn run(cli: Cli) -> Result<()> {
         eprintln!("WARNING: --insecure: integrity failures are reported but NOT enforced. Recovery only.");
     }
     match cli.cmd {
-        Cmd::Keygen { vault, force } => {
+        Cmd::Keygen { vault, key_prefix, force } => {
             std::fs::create_dir_all(&home)?;
             if Identity::path(&home).exists() && !force {
                 bail!("an identity already exists at {} (--force to replace it)", home.display());
@@ -133,8 +136,8 @@ fn run(cli: Cli) -> Result<()> {
             let (root, next, node) = (keys::generate(), keys::generate(), keys::generate());
             let root_did = did::encode(&root.verifying_key());
             let tag: String = root_did.chars().rev().take(8).collect::<String>().chars().rev().collect();
-            let root_vault = keys::store(&vault, &format!("GAIA_DECK_ROOT_{tag}"), &home, &root)?;
-            let next_vault = keys::store(&vault, &format!("GAIA_DECK_NEXT_ROOT_{tag}"), &home, &next)?;
+            let root_vault = keys::store(&vault, &format!("{key_prefix}ROOT_{tag}"), &home, &root)?;
+            let next_vault = keys::store(&vault, &format!("{key_prefix}NEXT_ROOT_{tag}"), &home, &next)?;
             let node_path = home.join("node.key");
             if force {
                 let _ = std::fs::remove_file(&node_path);
