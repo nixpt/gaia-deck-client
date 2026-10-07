@@ -80,8 +80,8 @@ fn parse_doc(sd: &Signed) -> R<Map<String, Value>> {
     }
 }
 
-/// Closed top level (13.2). Checked after type/cert/signature/kind, as the vectors pin it
-/// (`card-wrong-document-type` is `bad-type`, not `unknown-field`).
+/// Closed top level (13.2), document step 4 of 13.4: after type/v, before the cert chain
+/// (`card-wrong-document-type` is `bad-type`, not `unknown-field`, because type comes first).
 fn closed(m: &Map<String, Value>, allowed: &[&str]) -> R<()> {
     match m.keys().find(|k| !allowed.contains(&k.as_str())) {
         Some(k) => refuse("unknown-field", format!("unknown top-level field {k:?}")),
@@ -125,12 +125,21 @@ pub fn check_cert(cert: Option<&Value>, iss: &str, aud: &str, cap: &str, at: i64
     Ok(())
 }
 
-/// Steps shared by cards and attestations: size, canonical, closed top level, type + v 1, the
-/// node certificate under `root` (unexpired at `cert_at`), the node signature.
-fn signed_doc(sd: &Signed, type_: &str, ns_kind: &str, cert_at: i64) -> R<Map<String, Value>> {
+/// Document steps 1-6 (13.4), shared by cards and attestations: 1 size, 2 canonical, 3 type + v 1,
+/// 4 closed top level (the node cert's top level too), 5 the node certificate under `root`
+/// (unexpired at `cert_at`), 6 the node signature.
+fn signed_doc(sd: &Signed, type_: &str, ns_kind: &str, allowed: &[&str], cert_at: i64) -> R<Map<String, Value>> {
     let m = parse_doc(sd)?;
     if s_of(&m, "type") != type_ || i_of(&m, "v") != Some(1) {
         return refuse("bad-type", format!("expected a {type_} v1 document"));
+    }
+    closed(&m, allowed)?;
+    // "the cert's top level is closed too" (13.4 step 4): a cert that parses but carries an extra
+    // top-level field is unknown-field here; anything else wrong with the cert is step 5's bad-cert.
+    if let Some(cdoc) = m.get("node").and_then(|n| n.get("cert")).and_then(|c| c.get("doc")).and_then(Value::as_str) {
+        if let Ok(Value::Object(cm)) = canon::parse_canonical(cdoc) {
+            closed(&cm, CERT_FIELDS)?;
+        }
     }
     let root = s_of(&m, "root");
     let node = m.get("node").and_then(Value::as_object).ok_or_else(|| Refusal { code: "bad-cert", msg: "node missing".into() })?;
@@ -199,15 +208,15 @@ pub fn card_at(sd: &Signed, now_ms: i64, head: bool) -> R<Card> {
     let pre = parse_doc(sd)?;
     let issued = i_of(&pre, "issuedMs").unwrap_or(0);
     let at = if head { now_ms } else { issued };
-    let m = signed_doc(sd, "gaia-card", "card", at)?;
+    let m = signed_doc(sd, "gaia-card", "card", CARD_FIELDS, at)?;
     let kind = s_of(&m, "kind").to_string();
     if !KINDS.contains(&kind.as_str()) {
         return refuse("bad-kind", format!("unknown kind {kind:?}"));
     }
-    closed(&m, CARD_FIELDS)?;
+    let repo_id_in_body = m.get("body").and_then(|b| b.get("repo_id")).and_then(Value::as_str);
     let name = match m.get("name").and_then(Value::as_str) {
-        Some(n) if name_ok(&kind, n) => n.to_string(),
-        _ => return refuse("bad-name", "name must be \"\" (non-repo) or the repo_id (repo)"),
+        Some(n) if name_ok(&kind, n) && (kind != "repo" || repo_id_in_body == Some(n)) => n.to_string(),
+        _ => return refuse("bad-name", "name must be \"\" (non-repo) or equal body.repo_id (repo)"),
     };
     let exp = i_of(&m, "expMs").ok_or_else(|| Refusal { code: "bad-times", msg: "expMs missing".into() })?;
     let issued = i_of(&m, "issuedMs").ok_or_else(|| Refusal { code: "bad-times", msg: "issuedMs missing".into() })?;
@@ -459,8 +468,7 @@ fn bundle_ref(v: &Value, base: bool) -> R<BundleRef> {
 /// Attestation steps 1-6 (size, canonical, closed top level, type, cert chain, signature), the
 /// node cert checked at `cert_at` (now for the head, its own issuedMs for history).
 pub fn attestation_doc(sd: &Signed, cert_at: i64) -> R<Attestation> {
-    let m = signed_doc(sd, "gaia-attestation", "attestation", cert_at)?;
-    closed(&m, ATT_FIELDS)?;
+    let m = signed_doc(sd, "gaia-attestation", "attestation", ATT_FIELDS, cert_at)?;
     let mut refs = BTreeMap::new();
     if let Some(r) = m.get("refs").and_then(Value::as_object) {
         for (k, v) in r {
