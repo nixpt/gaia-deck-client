@@ -23,6 +23,10 @@ struct Cli {
     /// Accept what does not verify (recovery only). Every bypass is printed loudly.
     #[arg(long, global = true)]
     insecure: bool,
+    /// Another source (anchor or mirror serving the gaia API) to cross-check against (13.5).
+    /// Repeatable; also env GAIA_MIRRORS (comma-separated).
+    #[arg(long, global = true)]
+    mirror: Vec<String>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -112,7 +116,11 @@ fn run(cli: Cli) -> Result<()> {
         std::env::set_var("GAIA_DECK_HOME", h);
     }
     let home = keys::home();
-    let o = Opts { insecure: cli.insecure, now_ms: now_ms() };
+    let mut mirrors = cli.mirror.clone();
+    if let Ok(m) = std::env::var("GAIA_MIRRORS") {
+        mirrors.extend(m.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from));
+    }
+    let o = Opts { insecure: cli.insecure, now_ms: now_ms(), mirrors };
     if cli.insecure {
         eprintln!("WARNING: --insecure: integrity failures are reported but NOT enforced. Recovery only.");
     }
@@ -190,6 +198,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&json!({
                 "repo_id": r.repo_id, "seq": r.seq, "attestation": r.attestation_cid,
                 "new_bundles": r.new_bundles.iter().map(|(c, n)| json!({"cid": c, "bytes": n})).collect::<Vec<_>>(),
+                "new_base_reason": r.new_base_reason,
                 "anchor": r.answer,
             }))?);
         }
@@ -213,15 +222,21 @@ fn run(cli: Cli) -> Result<()> {
 }
 
 fn report(v: &ops::Verified, repo_id: &str, dir: Option<&PathBuf>) {
-    let head = v.meta.chain.last().unwrap();
+    let p = &v.publication;
+    let head = &p.attestation;
+    let ent = p.entity.head();
     println!("{}", serde_json::to_string_pretty(&json!({
-        "ok": true, "repo_id": repo_id, "home": v.meta.card.entity, "root": v.meta.card.root,
-        "home_card": v.home.as_ref().map(|c| json!({"handle": c.handle, "seq": c.seq})),
-        "seq": head.seq, "attestation": head.cid, "expMs": head.exp_ms, "prev_link": v.prev_link,
-        "refs": v.refs, "bundles": head.bundles().iter().map(|b| &b.cid).collect::<Vec<_>>(),
-        "checked": ["repo card chain", "home card root", "node certs", "attestation signature + node cert", "rollback + equivocation vs local state", "freshness",
+        "ok": true, "repo_id": repo_id, "home": p.card.entity, "root": p.card.root,
+        "home_card": {"kind": ent.kind, "handle": ent.handle, "seq": ent.seq},
+        "default_branch": p.card.body()["default_branch"], "lineage": p.card.body()["lineage"],
+        "seq": head.seq, "attestation": head.cid, "expMs": head.exp_ms, "prev_link": p.prev_link,
+        "source": v.source, "sources": v.sources, "lagging": v.lagging, "warnings": v.warnings,
+        "refs": p.refs, "bundles": head.bundles().iter().map(|b| &b.cid).collect::<Vec<_>>(),
+        "checked": ["entity chain from the inception root", "repo card chain bound to the entity root (stale-root)",
+                    "node certs", "attestation signature", "attestation history (every prev link)", "sources (equivocation)",
+                    "rollback + equivocation vs local state", "freshness", "deletions need a new base",
                     "bundle CIDs + sizes", "bundle refs heads/tags only", "pack checksums", "git bundle verify + unbundle",
-                    "refs == attested", "lineage (repo_id)"],
+                    "refs == attested", "lineage of default_branch == card lineage, repo_id formula"],
         "dir": dir,
     })).unwrap());
 }

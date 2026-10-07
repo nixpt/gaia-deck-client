@@ -10,12 +10,15 @@
     "cid": "sha256:<64 lowercase hex> of the exact bytes (a document's canonical text, or a bundle's bytes)"
   },
   "repo": {
-    "repoId": "sha256:44afc8fe03567006ada834be34de35239aac464c5380279da87cdcfc3f91c590",
+    "repoId": "sha256:d85dcdfaaf194769f9770418f94b0af2cbe65496bb9a82009c2279867ef30d00",
     "rootCommit": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb",
     "graveyard": {
-      "digest": "sha256:945fcfc1f055876f38bcc8cd992e20d04f866be947961868f3b2a646af321f25",
+      "digest": "sha256:42f805937aff88e1d3bbbe891fde61baf3b0d4c45d2d4a92dc4c27832434f3b5",
       "count": 1
-    }
+    },
+    "graveyardRefs": [
+      "5302b370bf0b85466d77857e9f46cee575383e3f refs/deck/graveyard/20261002T000000Z/refs/heads/main"
+    ]
   },
   "vectors": [
     {
@@ -29,7 +32,7 @@
       "expect": {
         "ok": true,
         "kind": "user",
-        "entity": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
+        "entity": "did:key:z6MkiPAaLrnpzrHk3Ut82qMJ877i5rNLtxXaQbYmBePbK35f",
         "seq": 1
       }
     },
@@ -44,7 +47,7 @@
       "expect": {
         "ok": true,
         "kind": "org",
-        "entity": "did:key:z6MknAtCLDGCvQofoi8d7VQL3Q7ELiHEooA3cFgR45ZMXuaW",
+        "entity": "did:key:z6Mkgv2XmXRmTMPqihwYs4RiaGirZPaB2CqBnYDNA69XKBdk",
         "seq": 1
       }
     },
@@ -59,7 +62,7 @@
       "expect": {
         "ok": true,
         "kind": "project",
-        "entity": "did:key:z6MknQf94RgVv1V7Wn1zMRPb6BBCBf5vsuFs7shB6WrdCyXr",
+        "entity": "did:key:z6Mkn8v7JBwzHycWJaoajgz2kbKeatvidTtnE6JPoDEG8Udz",
         "seq": 1
       }
     },
@@ -74,7 +77,7 @@
       "expect": {
         "ok": true,
         "kind": "agent",
-        "entity": "did:key:z6MkiNkShogxikKKU1og9pXZNjYJiMnPSnCNDv6BpZsA9iFT",
+        "entity": "did:key:z6MkpUj637zcGH2oF3f3Jv6fV8hst3jDbR7ZjrNCqFd3uArH",
         "seq": 1
       }
     },
@@ -89,7 +92,7 @@
       "expect": {
         "ok": true,
         "kind": "repo",
-        "entity": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
+        "entity": "did:key:z6MkiPAaLrnpzrHk3Ut82qMJ877i5rNLtxXaQbYmBePbK35f",
         "seq": 1
       }
     },
@@ -101,22 +104,26 @@
       "inputs": {
         "repoCard": "docs/repo-card.json",
         "attestation": "docs/attestation-1.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
       },
       "expect": {
         "ok": true,
-        "repoId": "sha256:44afc8fe03567006ada834be34de35239aac464c5380279da87cdcfc3f91c590",
+        "repoId": "sha256:d85dcdfaaf194769f9770418f94b0af2cbe65496bb9a82009c2279867ef30d00",
         "seq": 1,
         "refs": {
           "refs/heads/main": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb",
           "refs/tags/v1": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb"
         },
         "graveyard": {
-          "digest": "sha256:945fcfc1f055876f38bcc8cd992e20d04f866be947961868f3b2a646af321f25",
+          "digest": "sha256:42f805937aff88e1d3bbbe891fde61baf3b0d4c45d2d4a92dc4c27832434f3b5",
           "count": 1
-        }
+        },
+        "chain": "none"
       }
     },
     {
@@ -127,6 +134,9 @@
       "inputs": {
         "repoCard": "docs/repo-card.json",
         "attestation": "docs/attestation-2.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "prevAttestation": "docs/attestation-1.json",
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
@@ -135,16 +145,17 @@
       },
       "expect": {
         "ok": true,
-        "repoId": "sha256:44afc8fe03567006ada834be34de35239aac464c5380279da87cdcfc3f91c590",
+        "repoId": "sha256:d85dcdfaaf194769f9770418f94b0af2cbe65496bb9a82009c2279867ef30d00",
         "seq": 2,
         "refs": {
           "refs/heads/main": "d6a65c300a884258795d589c601d98a4d348469f",
           "refs/tags/v1": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb"
         },
         "graveyard": {
-          "digest": "sha256:945fcfc1f055876f38bcc8cd992e20d04f866be947961868f3b2a646af321f25",
+          "digest": "sha256:42f805937aff88e1d3bbbe891fde61baf3b0d4c45d2d4a92dc4c27832434f3b5",
           "count": 1
-        }
+        },
+        "chain": "one-link"
       }
     },
     {
@@ -355,8 +366,8 @@
       },
       "expect": {
         "ok": true,
-        "entity": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
-        "root": "did:key:z6MktKs2MxVBxLDAL5xphBEiEhspeKPcztLxVBgDKSkq2jMb",
+        "entity": "did:key:z6MkiPAaLrnpzrHk3Ut82qMJ877i5rNLtxXaQbYmBePbK35f",
+        "root": "did:key:z6MkiPAaLrnpzrHk3Ut82qMJ877i5rNLtxXaQbYmBePbK35f",
         "seq": 2
       }
     },
@@ -373,8 +384,8 @@
       },
       "expect": {
         "ok": true,
-        "entity": "did:key:z6MkpaUimD338UYopdJegd2cEjf3iWbKeyAkfTKa6V28bw3s",
-        "root": "did:key:z6MkvyRfUcA1Se3oGmfCw4cNRsd1ZdxfQp9TumiXRwGN4xKQ",
+        "entity": "did:key:z6Mko4cPccbsDwRN3TRNPWab495TorfDuxWytihopy5rc4wZ",
+        "root": "did:key:z6MktWGFNf71hfePvydybGyJCRPympkrY38LfLEZjnycDqCH",
         "seq": 2
       }
     },
@@ -391,8 +402,8 @@
       },
       "expect": {
         "ok": true,
-        "entity": "did:key:z6MknQf94RgVv1V7Wn1zMRPb6BBCBf5vsuFs7shB6WrdCyXr",
-        "root": "did:key:z6Mkof4XRzox1B8FveYANYSC11JQ9ey6KeVQaB7EKUnzWkFy",
+        "entity": "did:key:z6Mkn8v7JBwzHycWJaoajgz2kbKeatvidTtnE6JPoDEG8Udz",
+        "root": "did:key:z6MknzqgJvi9yR1nPJdydmvvVjs8Bxkhg2MPovt9FtAJqHQ5",
         "seq": 2
       }
     },
@@ -597,6 +608,9 @@
       "inputs": {
         "repoCard": "docs/publication-private-repo-card.json",
         "attestation": "docs/publication-private-repo-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -614,6 +628,9 @@
       "inputs": {
         "repoCard": "docs/publication-no-publish-flag-card.json",
         "attestation": "docs/publication-no-publish-flag-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -631,6 +648,9 @@
       "inputs": {
         "repoCard": "docs/publication-forged-attestation-card.json",
         "attestation": "docs/publication-forged-attestation-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -648,6 +668,9 @@
       "inputs": {
         "repoCard": "docs/publication-attestation-node-certified-by-another-root-card.json",
         "attestation": "docs/publication-attestation-node-certified-by-another-root-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -665,6 +688,9 @@
       "inputs": {
         "repoCard": "docs/publication-attestation-from-another-entity-card.json",
         "attestation": "docs/publication-attestation-from-another-entity-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -682,6 +708,9 @@
       "inputs": {
         "repoCard": "docs/publication-deck-refs-in-attestation-card.json",
         "attestation": "docs/publication-deck-refs-in-attestation-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -699,6 +728,9 @@
       "inputs": {
         "repoCard": "docs/publication-deck-refs-in-bundle-card.json",
         "attestation": "docs/publication-deck-refs-in-bundle-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:121f7de58c6505f9a7d172d8bfbf18dc51724161823f5257aeae99540a436730": "bundles/leaky-deck-refs.bundle"
         }
@@ -716,6 +748,9 @@
       "inputs": {
         "repoCard": "docs/publication-no-graveyard-digest-card.json",
         "attestation": "docs/publication-no-graveyard-digest-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -733,6 +768,9 @@
       "inputs": {
         "repoCard": "docs/publication-swapped-bundle-card.json",
         "attestation": "docs/publication-swapped-bundle-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/other-unrelated.bundle"
         }
@@ -750,6 +788,9 @@
       "inputs": {
         "repoCard": "docs/publication-altered-bundle-bytes-card.json",
         "attestation": "docs/publication-altered-bundle-bytes-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base-altered.bundle"
         }
@@ -767,6 +808,9 @@
       "inputs": {
         "repoCard": "docs/publication-wrong-cid-card.json",
         "attestation": "docs/publication-wrong-cid-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8289ae260051b6b3580defd55f30c99ceba8d0daffd1c7dcbd86497e2801eca3": "bundles/base.bundle"
         }
@@ -784,6 +828,9 @@
       "inputs": {
         "repoCard": "docs/publication-wrong-size-card.json",
         "attestation": "docs/publication-wrong-size-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -801,6 +848,9 @@
       "inputs": {
         "repoCard": "docs/publication-corrupt-pack-card.json",
         "attestation": "docs/publication-corrupt-pack-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:53766e11ee8c2c1c68887c67ec840bf419a9adc1533f3455e3fb6bbd4cf10145": "bundles/base-corrupt-pack.bundle"
         }
@@ -818,6 +868,9 @@
       "inputs": {
         "repoCard": "docs/publication-refs-mismatch-card.json",
         "attestation": "docs/publication-refs-mismatch-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -836,6 +889,9 @@
       "inputs": {
         "repoCard": "docs/publication-stale-card.json",
         "attestation": "docs/publication-stale-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -853,6 +909,9 @@
       "inputs": {
         "repoCard": "docs/publication-rollback-card.json",
         "attestation": "docs/publication-rollback-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "prevAttestation": "docs/attestation-1.json",
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
@@ -873,6 +932,9 @@
       "inputs": {
         "repoCard": "docs/publication-broken-chain-link-card.json",
         "attestation": "docs/publication-broken-chain-link-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "prevAttestation": "docs/attestation-1.json",
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
@@ -892,6 +954,9 @@
       "inputs": {
         "repoCard": "docs/publication-card-expired-card.json",
         "attestation": "docs/publication-card-expired-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
         "bundles": {
           "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
         }
@@ -899,6 +964,628 @@
       "expect": {
         "ok": false,
         "code": "expired"
+      }
+    },
+    {
+      "id": "card-extra-body-keys",
+      "group": "valid",
+      "kind": "card",
+      "description": "extra keys inside `body` are allowed and ignored (open data); only the top level is closed",
+      "inputs": {
+        "card": "docs/card-extra-body-keys.json"
+      },
+      "expect": {
+        "ok": true,
+        "kind": "user",
+        "entity": "did:key:z6MkiPAaLrnpzrHk3Ut82qMJ877i5rNLtxXaQbYmBePbK35f",
+        "seq": 1
+      }
+    },
+    {
+      "id": "card-unknown-top-level-field",
+      "group": "invalid",
+      "kind": "card",
+      "description": "an unknown top-level field (the signature covers it, so it is refused: open data belongs in body)",
+      "inputs": {
+        "card": "docs/card-unknown-top-level-field.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown-field"
+      }
+    },
+    {
+      "id": "card-too-large",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a card whose canonical text is over 65536 bytes (the cap measures the doc text, not the HTTP envelope)",
+      "inputs": {
+        "card": "docs/card-too-large.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "too-large"
+      }
+    },
+    {
+      "id": "card-name-on-non-repo",
+      "group": "invalid",
+      "kind": "card",
+      "description": "name must be the empty string for every kind except repo",
+      "inputs": {
+        "card": "docs/card-name-on-non-repo.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-name"
+      }
+    },
+    {
+      "id": "card-sshsig-sha256",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a card signed with an SSHSIG over a sha256 hash: a valid OpenSSH signature, refused because gaia accepts sha512 only",
+      "inputs": {
+        "card": "docs/card-sshsig-sha256.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-signature"
+      }
+    },
+    {
+      "id": "card-repo-lineage-mismatch",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a repo card whose repo_id is not sha256(lineage + \"\\n\" + entity) for the lineage it states",
+      "inputs": {
+        "card": "docs/card-repo-lineage-mismatch.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-lineage"
+      }
+    },
+    {
+      "id": "card-repo-missing-default-branch",
+      "group": "invalid",
+      "kind": "card",
+      "description": "a repo card without default_branch (required, with lineage)",
+      "inputs": {
+        "card": "docs/card-repo-missing-default-branch.json"
+      },
+      "expect": {
+        "ok": false,
+        "code": "malformed"
+      }
+    },
+    {
+      "id": "chain-entity-rotated",
+      "group": "valid",
+      "kind": "chain",
+      "description": "an entity chain with a pre-rotation (the next-root key takes over); `root` changes, `entity` stays the inception root",
+      "inputs": {
+        "cards": [
+          "docs/entity-erin-1.json",
+          "docs/entity-erin-2.json"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "entity": "did:key:z6MkedZrJpK8AiGaseaaZFFkxwyE9GL7VvX95CpqKCsYR8HG",
+        "root": "did:key:z6Mkkk8g89a6x4PKARxfcJG4MaARqLESigkGFCzLHjgB8qPS",
+        "seq": 2
+      }
+    },
+    {
+      "id": "chain-repo-follows-entity-rotation",
+      "group": "valid",
+      "kind": "chain",
+      "description": "a repo card chain whose root changes with the ENTITY chain's rotation: no rotation statement of its own is needed or allowed to substitute for the entity's",
+      "inputs": {
+        "cards": [
+          "docs/repo-erin-1.json",
+          "docs/repo-erin-2.json"
+        ],
+        "entityChain": [
+          "docs/entity-erin-1.json",
+          "docs/entity-erin-2.json"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "entity": "did:key:z6MkedZrJpK8AiGaseaaZFFkxwyE9GL7VvX95CpqKCsYR8HG",
+        "root": "did:key:z6Mkkk8g89a6x4PKARxfcJG4MaARqLESigkGFCzLHjgB8qPS",
+        "seq": 2
+      }
+    },
+    {
+      "id": "chain-repo-stale-root",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "SECURITY (gap 11): after the entity rotated away from erin-root, a thief holding it extends the repo card chain with a card signed under the OLD root",
+      "inputs": {
+        "cards": [
+          "docs/repo-erin-1b.json",
+          "docs/repo-erin-2-stale.json"
+        ],
+        "entityChain": [
+          "docs/entity-erin-1.json",
+          "docs/entity-erin-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "stale-root"
+      }
+    },
+    {
+      "id": "chain-repo-without-entity-chain",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "a repo card chain with no entity chain to bind it to",
+      "inputs": {
+        "cards": [
+          "docs/repo-erin-1c.json"
+        ],
+        "entityChain": []
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown-entity"
+      }
+    },
+    {
+      "id": "chain-kind-changes",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "an entity's kind is fixed by its first card: a second card of the same entity as an org",
+      "inputs": {
+        "cards": [
+          "docs/chain-kind-1.json",
+          "docs/chain-kind-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-kind"
+      }
+    },
+    {
+      "id": "chain-historic-links-expired",
+      "group": "valid",
+      "kind": "chain",
+      "description": "GAP 8: seq 1 was issued 100 days ago, so at the verification time its card and its node certificate have expired; it still verifies as of ITS issuedMs, only the head (seq 2) must be live",
+      "replayAtIssued": true,
+      "inputs": {
+        "cards": [
+          "docs/hist-1.json",
+          "docs/hist-2.json"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "entity": "did:key:z6MkiPAaLrnpzrHk3Ut82qMJ877i5rNLtxXaQbYmBePbK35f",
+        "root": "did:key:z6MkiPAaLrnpzrHk3Ut82qMJ877i5rNLtxXaQbYmBePbK35f",
+        "seq": 2
+      }
+    },
+    {
+      "id": "chain-historic-link-bad-at-its-own-time",
+      "group": "invalid",
+      "kind": "chain",
+      "description": "an earlier link whose node certificate was ALREADY expired when the card was issued: historic checking still refuses it",
+      "inputs": {
+        "cards": [
+          "docs/hist-bad-1.json",
+          "docs/hist-bad-2.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "cert-expired"
+      }
+    },
+    {
+      "id": "publication-after-rotation",
+      "group": "valid",
+      "kind": "publication",
+      "description": "a repo published AFTER the entity rotated: card and attestation signed under the entity's current (rotated-to) root, bound by the entity chain",
+      "inputs": {
+        "repoCard": "docs/pub-erin-card-current.json",
+        "attestation": "docs/pub-erin-att.json",
+        "entityChain": [
+          "docs/entity-erin-1.json",
+          "docs/entity-erin-2.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "repoId": "sha256:4bbd0ee44eebf43427d6b46dbfa03246785519b6a960530e629c470367660706",
+        "seq": 1,
+        "refs": {
+          "refs/heads/main": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb",
+          "refs/tags/v1": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb"
+        },
+        "graveyard": {
+          "digest": "sha256:42f805937aff88e1d3bbbe891fde61baf3b0d4c45d2d4a92dc4c27832434f3b5",
+          "count": 1
+        },
+        "chain": "none"
+      }
+    },
+    {
+      "id": "publication-stale-root-after-rotation",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "SECURITY (gap 11): a thief holding the rotated-away root signs a valid-looking repo card and attestation; the entity chain says the entity moved on",
+      "inputs": {
+        "repoCard": "docs/publication-stale-root-after-rotation-card.json",
+        "attestation": "docs/publication-stale-root-after-rotation-attestation.json",
+        "entityChain": [
+          "docs/entity-erin-1.json",
+          "docs/entity-erin-2.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "stale-root"
+      }
+    },
+    {
+      "id": "publication-card-current-attestation-stale",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "the repo card is under the current root but the attestation is signed under the rotated-away one: they do not belong together",
+      "inputs": {
+        "repoCard": "docs/publication-card-current-attestation-stale-card.json",
+        "attestation": "docs/publication-card-current-attestation-stale-attestation.json",
+        "entityChain": [
+          "docs/entity-erin-1.json",
+          "docs/entity-erin-2.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-entity"
+      }
+    },
+    {
+      "id": "publication-unknown-entity",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a valid publication with no entity chain to bind it to",
+      "inputs": {
+        "repoCard": "docs/publication-unknown-entity-card.json",
+        "attestation": "docs/publication-unknown-entity-attestation.json",
+        "entityChain": [],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "unknown-entity"
+      }
+    },
+    {
+      "id": "publication-entity-chain-of-another-entity",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "the supplied entity chain belongs to a different entity",
+      "inputs": {
+        "repoCard": "docs/publication-entity-chain-of-another-entity-card.json",
+        "attestation": "docs/publication-entity-chain-of-another-entity-attestation.json",
+        "entityChain": [
+          "docs/pub-other-entity.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-entity"
+      }
+    },
+    {
+      "id": "publication-lineage-is-not-the-bundles",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a perfectly consistent card (repo_id matches its stated lineage) whose lineage is NOT the first-parent root of the default branch the bundles unbundle to",
+      "inputs": {
+        "repoCard": "docs/publication-lineage-is-not-the-bundles-card.json",
+        "attestation": "docs/publication-lineage-is-not-the-bundles-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-lineage"
+      }
+    },
+    {
+      "id": "publication-attestation-from-the-future",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "an attestation issued more than 5 minutes ahead of the verifier's clock (the skew rule applies to attestations too)",
+      "inputs": {
+        "repoCard": "docs/publication-attestation-from-the-future-card.json",
+        "attestation": "docs/publication-attestation-from-the-future-attestation.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-times"
+      }
+    },
+    {
+      "id": "publication-incremental-full-history",
+      "group": "valid",
+      "kind": "publication",
+      "description": "the second attestation verified with the WHOLE attestation history (a fresh reader walks seq 1..n-1 and checks every prev link)",
+      "inputs": {
+        "repoCard": "docs/repo-card.json",
+        "attestation": "docs/attestation-2.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
+        "history": [
+          "docs/attestation-1.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
+          "sha256:3aaeb278f88e23cffe400fcf7fab83c7095452f5d6e7d4e4b733c8dab3463f4f": "bundles/incr.bundle"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "repoId": "sha256:d85dcdfaaf194769f9770418f94b0af2cbe65496bb9a82009c2279867ef30d00",
+        "seq": 2,
+        "refs": {
+          "refs/heads/main": "d6a65c300a884258795d589c601d98a4d348469f",
+          "refs/tags/v1": "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb"
+        },
+        "graveyard": {
+          "digest": "sha256:42f805937aff88e1d3bbbe891fde61baf3b0d4c45d2d4a92dc4c27832434f3b5",
+          "count": 1
+        },
+        "chain": "full"
+      }
+    },
+    {
+      "id": "publication-deletion-new-base",
+      "group": "valid",
+      "kind": "publication",
+      "description": "GAP 9: the tag v1 was deleted, so attestation 3 carries a NEW base bundle cut at seq 3 and no increments (a deletion cannot be expressed in an increment)",
+      "inputs": {
+        "repoCard": "docs/repo-card.json",
+        "attestation": "docs/attestation-3.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
+        "history": [
+          "docs/attestation-1.json",
+          "docs/attestation-2.json"
+        ],
+        "bundles": {
+          "sha256:67f36b2a5cab1dcfccec2da1c07e75780b658b875cea7e5ce47e43352461b639": "bundles/base-after-deletion.bundle"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "repoId": "sha256:d85dcdfaaf194769f9770418f94b0af2cbe65496bb9a82009c2279867ef30d00",
+        "seq": 3,
+        "refs": {
+          "refs/heads/main": "d6a65c300a884258795d589c601d98a4d348469f"
+        },
+        "graveyard": {
+          "digest": "sha256:42f805937aff88e1d3bbbe891fde61baf3b0d4c45d2d4a92dc4c27832434f3b5",
+          "count": 1
+        },
+        "chain": "full"
+      }
+    },
+    {
+      "id": "publication-deletion-without-new-base",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "the tag v1 is gone from the attested refs but the attestation still builds on the old base plus an increment: the deleted ref would survive unbundling",
+      "inputs": {
+        "repoCard": "docs/repo-card.json",
+        "attestation": "docs/attestation-3-bad.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
+        "history": [
+          "docs/attestation-1.json",
+          "docs/attestation-2.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
+          "sha256:3aaeb278f88e23cffe400fcf7fab83c7095452f5d6e7d4e4b733c8dab3463f4f": "bundles/incr.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "deletion-needs-new-base"
+      }
+    },
+    {
+      "id": "publication-history-does-not-chain",
+      "group": "invalid",
+      "kind": "publication",
+      "description": "a fresh reader's history check: attestation 2's prev is not the hash of the seq 1 attestation the anchor serves",
+      "inputs": {
+        "repoCard": "docs/repo-card.json",
+        "attestation": "docs/attestation-2-unchained.json",
+        "entityChain": [
+          "docs/card-user.json"
+        ],
+        "history": [
+          "docs/attestation-1.json"
+        ],
+        "bundles": {
+          "sha256:8f115aaf054827f41e81edd687ecb635abe450bdd6e10cbecbf186a1aeaa148c": "bundles/base.bundle",
+          "sha256:3aaeb278f88e23cffe400fcf7fab83c7095452f5d6e7d4e4b733c8dab3463f4f": "bundles/incr.bundle"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-chain"
+      }
+    },
+    {
+      "id": "sources-one-lagging",
+      "group": "valid",
+      "kind": "sources",
+      "description": "two sources: one still serves seq 1, the other seq 2 (which chains to it): the highest seq wins, the lagging source is flagged, not refused",
+      "inputs": {
+        "attestations": [
+          "docs/sources-one-lagging-source-0.json",
+          "docs/sources-one-lagging-source-1.json"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "seq": 2,
+        "lagging": [
+          0
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "sources-single-source",
+      "group": "valid",
+      "kind": "sources",
+      "description": "only one source answered: accepted with a single-source warning (the freshness window still applies)",
+      "inputs": {
+        "attestations": [
+          "docs/sources-single-source-source-0.json"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "seq": 2,
+        "lagging": [],
+        "warnings": [
+          "single-source"
+        ]
+      }
+    },
+    {
+      "id": "sources-equivocation-same-seq",
+      "group": "invalid",
+      "kind": "sources",
+      "description": "two sources serve DIFFERENT attestations for the same seq (both validly signed by the home): equivocation",
+      "inputs": {
+        "attestations": [
+          "docs/sources-equivocation-same-seq-source-0.json",
+          "docs/sources-equivocation-same-seq-source-1.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "equivocation"
+      }
+    },
+    {
+      "id": "sources-fork-of-the-chain",
+      "group": "invalid",
+      "kind": "sources",
+      "description": "one source serves a seq 1 that attestation 2 (from the other source) does not chain to",
+      "inputs": {
+        "attestations": [
+          "docs/sources-fork-of-the-chain-source-0.json",
+          "docs/sources-fork-of-the-chain-source-1.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "equivocation"
+      }
+    },
+    {
+      "id": "sources-different-repo",
+      "group": "invalid",
+      "kind": "sources",
+      "description": "two sources serve attestations of different repos",
+      "inputs": {
+        "attestations": [
+          "docs/sources-different-repo-source-0.json",
+          "docs/sources-different-repo-source-1.json"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "code": "bad-entity"
+      }
+    },
+    {
+      "id": "digest-empty",
+      "group": "valid",
+      "kind": "digest",
+      "description": "the empty graveyard: the digest of the EMPTY STRING (sha256:e3b0c442...), count 0",
+      "inputs": {
+        "refs": []
+      },
+      "expect": {
+        "ok": true,
+        "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "count": 0
+      }
+    },
+    {
+      "id": "digest-sorted-bytewise",
+      "group": "valid",
+      "kind": "digest",
+      "description": "three refs given out of order: sorted BYTEWISE by line (uppercase 'Z' 0x5a sorts before lowercase 'a' 0x61), each line LF-terminated, the last included",
+      "inputs": {
+        "refs": [
+          "5302b370bf0b85466d77857e9f46cee575383e3f refs/deck/graveyard/20261002T000000Z/refs/heads/alpha",
+          "d460b7bb33790a0d602ccd7d1533d2bf05d1cdcb refs/deck/graveyard/20261002T000000Z/refs/heads/Zed",
+          "5302b370bf0b85466d77857e9f46cee575383e3f refs/deck/graveyard/20261001T000000Z/refs/heads/beta"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "digest": "sha256:baa71d1610ba81aa820f7acb4a60d743bcc56cda73846e3601030187641fa5c7",
+        "count": 3
+      }
+    },
+    {
+      "id": "digest-the-repos-graveyard",
+      "group": "valid",
+      "kind": "digest",
+      "description": "the graveyard of the vector repo (the one in attestation-1): one ref",
+      "inputs": {
+        "refs": [
+          "5302b370bf0b85466d77857e9f46cee575383e3f refs/deck/graveyard/20261002T000000Z/refs/heads/main"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "digest": "sha256:42f805937aff88e1d3bbbe891fde61baf3b0d4c45d2d4a92dc4c27832434f3b5",
+        "count": 1
       }
     }
   ]

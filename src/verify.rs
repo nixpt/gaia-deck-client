@@ -1,18 +1,25 @@
-//! Pure verification with stable refusal codes, in the order the gaia vectors README fixes
-//! (so every implementation refuses a given input with the same code). No network, no clock
-//! reads, no local state: callers pass `now_ms`, `seen`, and the bytes.
+//! Pure verification with stable refusal codes, in the order GAIA.md section 13.4 fixes (so
+//! every implementation refuses a given input with the same code). No network, no clock reads,
+//! no local state: callers pass `now_ms`, `seen`, and the bytes.
 
-use crate::doc::Signed;
+use crate::doc::{sha256_tag, Signed};
 use crate::{canon, did, git, sshsig};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub const CARD_MAX_BYTES: usize = 64 * 1024;
+pub const DOC_MAX_BYTES: usize = 65_536;
 pub const CARD_MAX_LIFE_MS: i64 = 90 * 24 * 3600 * 1000;
 pub const ATTEST_MAX_LIFE_MS: i64 = 24 * 3600 * 1000;
 pub const FUTURE_SKEW_MS: i64 = 5 * 60 * 1000;
 pub const KINDS: &[&str] = &["user", "org", "project", "agent", "repo", "deck"];
+const CARD_FIELDS: &[&str] = &[
+    "v", "type", "kind", "name", "entity", "root", "handle", "next_root_hash", "node", "body", "seq", "prev", "issuedMs", "expMs", "rotation",
+];
+const ATT_FIELDS: &[&str] = &[
+    "v", "type", "entity", "root", "repo_id", "seq", "prev", "refs", "bundles", "graveyard", "node", "issuedMs", "expMs",
+];
+const CERT_FIELDS: &[&str] = &["v", "type", "iss", "aud", "cap", "expMs"];
 
 /// A refusal: a stable `code` (the contract) and a human message (not the contract).
 #[derive(Debug, Clone, PartialEq)]
@@ -33,26 +40,52 @@ pub fn refuse<T>(code: &'static str, msg: impl Into<String>) -> R<T> {
     Err(Refusal { code, msg: msg.into() })
 }
 
-fn field<'a>(m: &'a Map<String, Value>, k: &str, code: &'static str) -> R<&'a Value> {
-    m.get(k).ok_or_else(|| Refusal { code, msg: format!("field {k} missing") })
+fn s_of<'a>(m: &'a Map<String, Value>, k: &str) -> &'a str {
+    m.get(k).and_then(Value::as_str).unwrap_or("")
 }
-fn st<'a>(m: &'a Map<String, Value>, k: &str, code: &'static str) -> R<&'a str> {
-    field(m, k, code)?.as_str().ok_or_else(|| Refusal { code, msg: format!("field {k} is not a string") })
-}
-fn int(m: &Map<String, Value>, k: &str, code: &'static str) -> R<i64> {
-    field(m, k, code)?.as_i64().ok_or_else(|| Refusal { code, msg: format!("field {k} is not an integer") })
+fn i_of(m: &Map<String, Value>, k: &str) -> Option<i64> {
+    m.get(k).and_then(Value::as_i64)
 }
 
 pub fn is_cid(s: &str) -> bool {
     s.len() == 71 && s.starts_with("sha256:") && s[7..].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
+pub fn is_oid(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
 
-/// Step 1 for any signed document: canonical form.
-fn canonical(sd: &Signed) -> R<Map<String, Value>> {
+/// `repo_id = "sha256:" + hex(SHA-256("<lineage>\n<home entity DID>"))`, no trailing newline.
+pub fn repo_id(lineage: &str, entity: &str) -> String {
+    sha256_tag(format!("{lineage}\n{entity}").as_bytes())
+}
+
+/// The graveyard digest (13.2): one `"<oid> <refname>\n"` line per ref, sorted bytewise, every
+/// line LF-terminated; the empty set hashes the empty string. `lines` are `"<oid> <refname>"`.
+pub fn graveyard_digest(lines: &[String]) -> (String, i64) {
+    let mut ls: Vec<String> = lines.iter().map(|l| format!("{l}\n")).collect();
+    ls.sort();
+    (sha256_tag(ls.concat().as_bytes()), ls.len() as i64)
+}
+
+/// Size and canonical form: the first steps for any document. (Size first: nothing larger than
+/// the cap is parsed at all.)
+fn parse_doc(sd: &Signed) -> R<Map<String, Value>> {
+    if sd.doc.len() > DOC_MAX_BYTES {
+        return refuse("too-large", format!("doc is {} bytes, the cap is {DOC_MAX_BYTES}", sd.doc.len()));
+    }
     match canon::parse_canonical(&sd.doc) {
         Ok(Value::Object(m)) => Ok(m),
         Ok(_) => refuse("not-canonical", "document is not a JSON object"),
         Err(e) => refuse("not-canonical", format!("{e:#}")),
+    }
+}
+
+/// Closed top level (13.2). Checked after type/cert/signature/kind, as the vectors pin it
+/// (`card-wrong-document-type` is `bad-type`, not `unknown-field`).
+fn closed(m: &Map<String, Value>, allowed: &[&str]) -> R<()> {
+    match m.keys().find(|k| !allowed.contains(&k.as_str())) {
+        Some(k) => refuse("unknown-field", format!("unknown top-level field {k:?}")),
+        None => Ok(()),
     }
 }
 
@@ -63,43 +96,46 @@ fn sig_ok(sd: &Signed, ns_kind: &str, signer: &str) -> bool {
     }
 }
 
-/// A `gaia-cert` `{type, v, iss, aud, cap, expMs}` from `iss` to `aud` for `cap`, unexpired at `now`.
-pub fn check_cert(cert: Option<&Value>, iss: &str, aud: &str, cap: &str, now_ms: i64) -> R<()> {
-    let cert = cert.ok_or_else(|| Refusal { code: "bad-cert", msg: "certificate missing".into() })?;
-    let sd = Signed::from_json(cert).map_err(|e| Refusal { code: "bad-cert", msg: format!("{e:#}") })?;
-    let m = canonical(&sd).map_err(|r| Refusal { code: "bad-cert", msg: r.msg })?;
-    if m.get("type").and_then(Value::as_str) != Some("gaia-cert") {
-        return refuse("bad-cert", "not a gaia-cert");
+/// A `gaia-cert {v, type, iss, aud, cap, expMs}` from `iss` to `aud` for `cap`, unexpired at `at`.
+pub fn check_cert(cert: Option<&Value>, iss: &str, aud: &str, cap: &str, at: i64) -> R<()> {
+    let bad = |m: String| Refusal { code: "bad-cert", msg: m };
+    let cert = cert.ok_or_else(|| bad("certificate missing".into()))?;
+    let sd = Signed::from_json(cert).map_err(|e| bad(format!("{e:#}")))?;
+    let m = parse_doc(&sd).map_err(|r| bad(format!("certificate: {r}")))?;
+    closed(&m, CERT_FIELDS).map_err(|r| bad(format!("certificate: {r}")))?;
+    if s_of(&m, "type") != "gaia-cert" || i_of(&m, "v") != Some(1) {
+        return Err(bad("not a gaia-cert v1".into()));
     }
-    if m.get("iss").and_then(Value::as_str) != Some(iss) {
-        return refuse("bad-cert", format!("certificate issuer is not {iss}"));
+    if s_of(&m, "iss") != iss {
+        return Err(bad(format!("certificate issuer is not {iss}")));
     }
-    if m.get("aud").and_then(Value::as_str) != Some(aud) {
-        return refuse("bad-cert", format!("certificate audience is not {aud}"));
+    if s_of(&m, "aud") != aud {
+        return Err(bad(format!("certificate audience is not {aud}")));
     }
-    if m.get("cap").and_then(Value::as_str) != Some(cap) {
-        return refuse("bad-cert", format!("certificate cap is not {cap}"));
+    if s_of(&m, "cap") != cap {
+        return Err(bad(format!("certificate cap is not {cap}")));
     }
     if !sig_ok(&sd, "cert", iss) {
-        return refuse("bad-cert", format!("certificate is not signed by {iss}"));
+        return Err(bad(format!("certificate is not signed by {iss}")));
     }
-    let exp = m.get("expMs").and_then(Value::as_i64).ok_or_else(|| Refusal { code: "bad-cert", msg: "expMs missing".into() })?;
-    if exp <= now_ms {
+    let exp = i_of(&m, "expMs").ok_or_else(|| bad("expMs missing".into()))?;
+    if exp <= at {
         return refuse("cert-expired", "certificate expired");
     }
     Ok(())
 }
 
-/// Steps 1-4 shared by cards and attestations: canonical, type (+ v 1), cert chain, node signature.
-fn signed_doc(sd: &Signed, type_: &str, ns_kind: &str, cert_now: i64) -> R<Map<String, Value>> {
-    let m = canonical(sd)?;
-    if m.get("type").and_then(Value::as_str) != Some(type_) || m.get("v").and_then(Value::as_i64) != Some(1) {
+/// Steps shared by cards and attestations: size, canonical, closed top level, type + v 1, the
+/// node certificate under `root` (unexpired at `cert_at`), the node signature.
+fn signed_doc(sd: &Signed, type_: &str, ns_kind: &str, cert_at: i64) -> R<Map<String, Value>> {
+    let m = parse_doc(sd)?;
+    if s_of(&m, "type") != type_ || i_of(&m, "v") != Some(1) {
         return refuse("bad-type", format!("expected a {type_} v1 document"));
     }
-    let root = m.get("root").and_then(Value::as_str).unwrap_or("");
+    let root = s_of(&m, "root");
     let node = m.get("node").and_then(Value::as_object).ok_or_else(|| Refusal { code: "bad-cert", msg: "node missing".into() })?;
-    let node_did = node.get("did").and_then(Value::as_str).unwrap_or("");
-    check_cert(node.get("cert"), root, node_did, "entity.node", cert_now)?;
+    let node_did = s_of(node, "did");
+    check_cert(node.get("cert"), root, node_did, "entity.node", cert_at)?;
     if !sig_ok(sd, ns_kind, node_did) {
         return refuse("bad-signature", format!("{type_} signature does not verify under its node key"));
     }
@@ -125,13 +161,17 @@ impl Card {
         self.m.get("body").and_then(Value::as_object).cloned().unwrap_or_default()
     }
     pub fn id(&self) -> String {
-        if self.name.is_empty() { format!("gaia:{}:{}", self.kind, self.entity) } else { format!("gaia:{}:{}:{}", self.kind, self.entity, self.name) }
+        if self.name.is_empty() {
+            format!("gaia:{}:{}", self.kind, self.entity)
+        } else {
+            format!("gaia:{}:{}:{}", self.kind, self.entity, self.name)
+        }
     }
 }
 
 fn threshold(b: &Map<String, Value>, key: &str, list: &str) -> R<()> {
     let t = b.get(key).and_then(Value::as_object).ok_or_else(|| Refusal { code: "bad-threshold", msg: format!("{key} missing") })?;
-    let th = t.get("threshold").and_then(Value::as_i64).unwrap_or(0);
+    let th = i_of(t, "threshold").unwrap_or(0);
     let mut set = BTreeSet::new();
     for x in t.get(list).and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[]) {
         let d = x.as_str().unwrap_or("");
@@ -146,23 +186,32 @@ fn threshold(b: &Map<String, Value>, key: &str, list: &str) -> R<()> {
     Ok(())
 }
 
-/// The card rules. `check_now`: whether the card must be live at `now_ms` (the newest card of a
-/// chain, a lone card); `false` checks a historical link at its own issue time.
-pub fn card_at(sd: &Signed, now_ms: i64, check_now: bool) -> R<Card> {
-    if sd.doc.len() > CARD_MAX_BYTES {
-        return refuse("too-large", "card exceeds 64 KiB");
+fn name_ok(kind: &str, name: &str) -> bool {
+    if kind != "repo" {
+        return name.is_empty();
     }
-    let pre = canonical(sd)?;
-    let issued = pre.get("issuedMs").and_then(Value::as_i64).unwrap_or(0);
-    let at = if check_now { now_ms } else { issued };
+    !name.is_empty() && name.len() <= 128 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+}
+
+/// The card rules (13.4). `head`: the card must be live at `now_ms`; otherwise (an earlier link
+/// of a chain) it is verified as of its own `issuedMs` (13.3, historic verification).
+pub fn card_at(sd: &Signed, now_ms: i64, head: bool) -> R<Card> {
+    let pre = parse_doc(sd)?;
+    let issued = i_of(&pre, "issuedMs").unwrap_or(0);
+    let at = if head { now_ms } else { issued };
     let m = signed_doc(sd, "gaia-card", "card", at)?;
-    let kind = st(&m, "kind", "bad-kind")?.to_string();
+    let kind = s_of(&m, "kind").to_string();
     if !KINDS.contains(&kind.as_str()) {
-        return refuse("bad-kind", format!("unknown kind {kind}"));
+        return refuse("bad-kind", format!("unknown kind {kind:?}"));
     }
-    let exp = int(&m, "expMs", "bad-times")?;
-    let issued = int(&m, "issuedMs", "bad-times")?;
-    if check_now && exp <= now_ms {
+    closed(&m, CARD_FIELDS)?;
+    let name = match m.get("name").and_then(Value::as_str) {
+        Some(n) if name_ok(&kind, n) => n.to_string(),
+        _ => return refuse("bad-name", "name must be \"\" (non-repo) or the repo_id (repo)"),
+    };
+    let exp = i_of(&m, "expMs").ok_or_else(|| Refusal { code: "bad-times", msg: "expMs missing".into() })?;
+    let issued = i_of(&m, "issuedMs").ok_or_else(|| Refusal { code: "bad-times", msg: "issuedMs missing".into() })?;
+    if head && exp <= now_ms {
         return refuse("expired", "card expired");
     }
     if exp <= issued || exp - issued > CARD_MAX_LIFE_MS {
@@ -171,32 +220,39 @@ pub fn card_at(sd: &Signed, now_ms: i64, check_now: bool) -> R<Card> {
     if issued > now_ms + FUTURE_SKEW_MS {
         return refuse("bad-times", "card issued in the future");
     }
-    if !is_cid(m.get("next_root_hash").and_then(Value::as_str).unwrap_or("")) {
+    if !is_cid(s_of(&m, "next_root_hash")) {
         return refuse("bad-next-root", "next_root_hash is not a sha256 CID");
     }
     let body = m.get("body").and_then(Value::as_object).cloned().unwrap_or_default();
+    let entity = s_of(&m, "entity").to_string();
     match kind.as_str() {
         "org" => threshold(&body, "admins", "keys")?,
         "project" => threshold(&body, "maintainers", "members")?,
         "agent" => {
             let owner = body.get("owner").and_then(Value::as_object).ok_or_else(|| Refusal { code: "bad-cert", msg: "agent owner missing".into() })?;
-            let ent = owner.get("entity").and_then(Value::as_str).unwrap_or("");
-            let agent = body.get("did").and_then(Value::as_str).unwrap_or("");
-            check_cert(owner.get("cert"), ent, agent, "entity.agent", at).map_err(|r| Refusal { code: "bad-cert", msg: r.msg })?;
+            check_cert(owner.get("cert"), s_of(owner, "entity"), s_of(&body, "did"), "entity.agent", at)
+                .map_err(|r| Refusal { code: "bad-cert", msg: r.msg })?;
+        }
+        "repo" => {
+            let lineage = s_of(&body, "lineage");
+            if body.get("default_branch").and_then(Value::as_str).map(str::is_empty).unwrap_or(true) || !is_oid(lineage) {
+                return refuse("malformed", "a repo card body needs default_branch and a 40-hex lineage");
+            }
+            if s_of(&body, "repo_id") != repo_id(lineage, &entity) {
+                return refuse("bad-lineage", "repo_id is not sha256(\"<lineage>\\n<entity>\")");
+            }
         }
         _ => {}
     }
-    let entity = st(&m, "entity", "bad-entity")?.to_string();
-    let root = st(&m, "root", "bad-cert")?.to_string();
     Ok(Card {
         cid: sd.cid(),
         signed: sd.clone(),
         kind,
-        name: m.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
-        handle: m.get("handle").and_then(Value::as_str).unwrap_or("").to_string(),
+        name,
+        handle: s_of(&m, "handle").to_string(),
         entity,
-        root,
-        seq: m.get("seq").and_then(Value::as_i64).unwrap_or(0),
+        root: s_of(&m, "root").to_string(),
+        seq: i_of(&m, "seq").unwrap_or(0),
         issued_ms: issued,
         exp_ms: exp,
         m,
@@ -212,49 +268,109 @@ pub fn rotation_statement(entity: &str, from: &str, to: &str, seq: i64) -> Strin
     canon::to_canonical(&serde_json::json!({"v": 1, "type": "gaia-rotation", "entity": entity, "from": from, "to": to, "seq": seq})).unwrap()
 }
 
-fn sshsig_ok(sig: &str, signer: &str, msg: &str) -> bool {
+fn rotation_sig_ok(sig: &str, signer: &str, msg: &str) -> bool {
     match did::decode(signer) {
         Ok(pk) => sshsig::verify(sig, &crate::doc::namespace("rotation"), msg.as_bytes(), &pk).is_ok(),
         Err(_) => false,
     }
 }
 
-/// A card chain, oldest first. Historical links are checked at their own issue time; the newest
-/// card must be live at `now_ms` (see the spec-gap note in the README about expired history).
-pub fn chain(cards: &[Signed], now_ms: i64) -> R<Card> {
+/// A verified entity chain: its links (for "root at time t") and its head.
+#[derive(Clone, Debug)]
+pub struct EntityChain {
+    pub links: Vec<Card>,
+}
+impl EntityChain {
+    pub fn head(&self) -> &Card {
+        self.links.last().unwrap()
+    }
+    pub fn entity(&self) -> &str {
+        &self.head().entity
+    }
+    pub fn current_root(&self) -> &str {
+        &self.head().root
+    }
+    /// The entity's root as of time `t`: the root of the newest link issued at or before `t`.
+    pub fn root_at(&self, t: i64) -> Option<&str> {
+        self.links.iter().filter(|c| c.issued_ms <= t).last().map(|c| c.root.as_str())
+    }
+}
+
+fn links(cards: &[Signed], now_ms: i64) -> R<Vec<Card>> {
     if cards.is_empty() {
         return refuse("bad-seq", "empty card chain");
     }
-    let mut prev: Option<Card> = None;
-    for (idx, sd) in cards.iter().enumerate() {
-        let c = card_at(sd, now_ms, idx + 1 == cards.len())?;
-        match &prev {
-            None => {
-                if c.seq != 1 || c.m.get("prev") != Some(&Value::Null) {
-                    return refuse("bad-seq", format!("the first card must be seq 1 with prev null (got seq {})", c.seq));
-                }
-                if c.entity != c.root {
-                    return refuse("bad-entity", "the first card's entity must be its root (the inception root)");
-                }
-            }
-            Some(p) => {
-                if c.seq <= p.seq {
-                    return refuse("rollback", format!("seq {} after seq {}", c.seq, p.seq));
-                }
-                if c.seq != p.seq + 1 || c.m.get("prev").and_then(Value::as_str) != Some(p.cid.as_str()) {
-                    return refuse("bad-chain", format!("seq {} does not hash-link to seq {}", c.seq, p.seq));
-                }
-                if c.entity != p.entity || c.kind != p.kind || c.name != p.name {
-                    return refuse("bad-entity", "the chain changes entity");
-                }
-                if c.root != p.root {
-                    rotation(p, &c)?;
-                }
-            }
-        }
-        prev = Some(c);
+    cards.iter().enumerate().map(|(i, sd)| card_at(sd, now_ms, i + 1 == cards.len())).collect()
+}
+
+/// A non-repo (entity) chain from the inception root.
+pub fn entity_chain(cards: &[Signed], now_ms: i64) -> R<EntityChain> {
+    let ls = links(cards, now_ms)?;
+    walk(&ls, None)?;
+    if ls[0].kind == "repo" {
+        return refuse("bad-kind", "an entity chain cannot be a repo chain");
     }
-    Ok(prev.unwrap())
+    Ok(EntityChain { links: ls })
+}
+
+/// A card chain, oldest first. A repo chain needs the entity chain it is bound to (13.3).
+pub fn chain(cards: &[Signed], entity: Option<&[Signed]>, now_ms: i64) -> R<Card> {
+    let ls = links(cards, now_ms)?;
+    let ec = if ls[0].kind == "repo" {
+        match entity {
+            None | Some([]) => return refuse("unknown-entity", "a repo chain needs its home's entity chain"),
+            Some(e) => Some(entity_chain(e, now_ms)?),
+        }
+    } else {
+        None
+    };
+    walk(&ls, ec.as_ref())?;
+    Ok(ls.last().unwrap().clone())
+}
+
+fn walk(ls: &[Card], ec: Option<&EntityChain>) -> R<()> {
+    let first = &ls[0];
+    if first.seq != 1 || first.m.get("prev") != Some(&Value::Null) {
+        return refuse("bad-seq", format!("the first card must be seq 1 with prev null (got seq {})", first.seq));
+    }
+    if ec.is_none() && first.entity != first.root {
+        return refuse("bad-entity", "the first card's entity must be its root (the inception root)");
+    }
+    if let Some(ec) = ec {
+        if ec.entity() != first.entity {
+            return refuse("bad-entity", "the entity chain is another entity's");
+        }
+        bound(first, ec)?;
+    }
+    for w in ls.windows(2) {
+        let (p, c) = (&w[0], &w[1]);
+        if c.seq <= p.seq {
+            return refuse("rollback", format!("seq {} after seq {}", c.seq, p.seq));
+        }
+        if c.seq != p.seq + 1 || c.m.get("prev").and_then(Value::as_str) != Some(p.cid.as_str()) {
+            return refuse("bad-chain", format!("seq {} does not hash-link to seq {}", c.seq, p.seq));
+        }
+        if c.entity != p.entity || c.name != p.name {
+            return refuse("bad-entity", "the chain changes entity");
+        }
+        if c.kind != p.kind {
+            return refuse("bad-kind", "the chain changes kind");
+        }
+        match ec {
+            Some(ec) => bound(c, ec)?,
+            None if c.root != p.root => rotation(p, c)?,
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// A repo card is signed under its entity's root as of the card's issue time (13.3).
+fn bound(c: &Card, ec: &EntityChain) -> R<()> {
+    match ec.root_at(c.issued_ms) {
+        Some(r) if r == c.root => Ok(()),
+        _ => refuse("stale-root", format!("repo card seq {} is not under the entity's root of its time", c.seq)),
+    }
 }
 
 fn rotation(p: &Card, c: &Card) -> R<()> {
@@ -265,11 +381,10 @@ fn rotation(p: &Card, c: &Card) -> R<()> {
     let stmt = rotation_statement(&c.entity, &p.root, &c.root, c.seq);
     match r.get("kind").and_then(Value::as_str) {
         Some("prerotation") => {
-            let committed = p.m.get("next_root_hash").and_then(Value::as_str).unwrap_or("");
-            if crate::doc::sha256_tag(c.root.as_bytes()) != committed {
+            if sha256_tag(c.root.as_bytes()) != s_of(&p.m, "next_root_hash") {
                 return refuse("rotation-not-committed", "the new root is not the one pre-committed by next_root_hash (D24)");
             }
-            if !sshsig_ok(r.get("sig").and_then(Value::as_str).unwrap_or(""), &c.root, &stmt) {
+            if !rotation_sig_ok(s_of(r, "sig"), &c.root, &stmt) {
                 return refuse("bad-rotation", "rotation statement is not signed by the new root");
             }
             Ok(())
@@ -277,12 +392,12 @@ fn rotation(p: &Card, c: &Card) -> R<()> {
         Some("threshold") if c.kind == "project" => {
             let pb = p.body();
             let maint = pb.get("maintainers").and_then(Value::as_object).cloned().unwrap_or_default();
-            let th = maint.get("threshold").and_then(Value::as_i64).unwrap_or(i64::MAX);
+            let th = i_of(&maint, "threshold").unwrap_or(i64::MAX);
             let members: BTreeSet<&str> = maint.get("members").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             let mut ok = BTreeSet::new();
             for a in r.get("approvals").and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[]) {
                 let by = a.get("by").and_then(Value::as_str).unwrap_or("");
-                if members.contains(by) && sshsig_ok(a.get("sig").and_then(Value::as_str).unwrap_or(""), by, &stmt) {
+                if members.contains(by) && rotation_sig_ok(a.get("sig").and_then(Value::as_str).unwrap_or(""), by, &stmt) {
                     ok.insert(by);
                 }
             }
@@ -331,24 +446,21 @@ fn bundle_ref(v: &Value, base: bool) -> R<BundleRef> {
     let bad = |m: &str| Refusal { code: "bad-bundle", msg: m.to_string() };
     let m = v.as_object().ok_or_else(|| bad("bundle entry is not an object"))?;
     let cid = m.get("cid").and_then(Value::as_str).filter(|c| is_cid(c)).ok_or_else(|| bad("bundle cid is not a sha256 CID"))?.to_string();
-    let bytes = m.get("bytes").and_then(Value::as_i64).ok_or_else(|| bad("bundle bytes missing"))?;
+    let bytes = i_of(m, "bytes").ok_or_else(|| bad("bundle bytes missing"))?;
     if base {
-        Ok(BundleRef { cid, from: None, to: m.get("seq").and_then(Value::as_i64).ok_or_else(|| bad("base seq missing"))?, bytes })
+        Ok(BundleRef { cid, from: None, to: i_of(m, "seq").ok_or_else(|| bad("base seq missing"))?, bytes })
     } else {
-        let from = m.get("from").and_then(Value::as_i64).ok_or_else(|| bad("incr from missing"))?;
-        let to = m.get("to").and_then(Value::as_i64).ok_or_else(|| bad("incr to missing"))?;
+        let from = i_of(m, "from").ok_or_else(|| bad("incr from missing"))?;
+        let to = i_of(m, "to").ok_or_else(|| bad("incr to missing"))?;
         Ok(BundleRef { cid, from: Some(from), to, bytes })
     }
 }
 
-/// Attestation document checks that do not need the repo card: steps 1-4 (signature chain) plus
-/// refs (`non-public-ref`), graveyard (`no-graveyard-digest`), times (`bad-times`, `stale` when
-/// `check_now`). Returned parsed.
-pub fn attestation_doc(sd: &Signed, now_ms: i64) -> R<Attestation> {
-    let pre = canonical(sd)?;
-    let issued = pre.get("issuedMs").and_then(Value::as_i64).unwrap_or(0);
-    // Vectors README publication step 2: the node cert must be unexpired at now.
-    let m = signed_doc(sd, "gaia-attestation", "attestation", now_ms)?;
+/// Attestation steps 1-6 (size, canonical, closed top level, type, cert chain, signature), the
+/// node cert checked at `cert_at` (now for the head, its own issuedMs for history).
+pub fn attestation_doc(sd: &Signed, cert_at: i64) -> R<Attestation> {
+    let m = signed_doc(sd, "gaia-attestation", "attestation", cert_at)?;
+    closed(&m, ATT_FIELDS)?;
     let mut refs = BTreeMap::new();
     if let Some(r) = m.get("refs").and_then(Value::as_object) {
         for (k, v) in r {
@@ -367,31 +479,32 @@ pub fn attestation_doc(sd: &Signed, now_ms: i64) -> R<Attestation> {
     Ok(Attestation {
         cid: sd.cid(),
         signed: sd.clone(),
-        entity: m.get("entity").and_then(Value::as_str).unwrap_or("").to_string(),
-        root: m.get("root").and_then(Value::as_str).unwrap_or("").to_string(),
-        repo_id: m.get("repo_id").and_then(Value::as_str).unwrap_or("").to_string(),
-        seq: m.get("seq").and_then(Value::as_i64).unwrap_or(0),
+        entity: s_of(&m, "entity").to_string(),
+        root: s_of(&m, "root").to_string(),
+        repo_id: s_of(&m, "repo_id").to_string(),
+        seq: i_of(&m, "seq").unwrap_or(0),
         prev: m.get("prev").and_then(Value::as_str).map(String::from),
         refs,
         base,
         incr,
-        issued_ms: issued,
-        exp_ms: m.get("expMs").and_then(Value::as_i64).unwrap_or(0),
+        issued_ms: i_of(&m, "issuedMs").unwrap_or(0),
+        exp_ms: i_of(&m, "expMs").unwrap_or(0),
         m,
     })
 }
 
-fn attestation_rules(a: &Attestation, now_ms: i64, check_now: bool) -> R<()> {
+/// Refs heads/tags only, graveyard present, times; `stale` only for the head.
+fn attestation_rules(a: &Attestation, now_ms: i64, head: bool) -> R<()> {
     for (k, oid) in &a.refs {
         if !git::is_public_ref(k) {
             return refuse("non-public-ref", format!("attestation names {k} (D47: heads and tags only)"));
         }
-        if oid.len() != 40 || !oid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return refuse("bad-type", format!("ref {k} has a bad oid"));
+        if !is_oid(oid) {
+            return refuse("malformed", format!("ref {k} has a bad oid"));
         }
     }
     match a.m.get("graveyard").and_then(Value::as_object) {
-        Some(g) if g.get("digest").and_then(Value::as_str).map(is_cid).unwrap_or(false) && g.get("count").and_then(Value::as_i64).map(|c| c >= 0).unwrap_or(false) => {}
+        Some(g) if g.get("digest").and_then(Value::as_str).map(is_cid).unwrap_or(false) && i_of(g, "count").map(|c| c >= 0).unwrap_or(false) => {}
         _ => return refuse("no-graveyard-digest", "attestation lacks graveyard {digest, count} (D47)"),
     }
     if a.exp_ms <= a.issued_ms || a.exp_ms - a.issued_ms > ATTEST_MAX_LIFE_MS {
@@ -400,37 +513,18 @@ fn attestation_rules(a: &Attestation, now_ms: i64, check_now: bool) -> R<()> {
     if a.issued_ms > now_ms + FUTURE_SKEW_MS {
         return refuse("bad-times", "attestation issued in the future");
     }
-    if check_now && a.exp_ms <= now_ms {
+    if head && a.exp_ms <= now_ms {
         return refuse("stale", format!("attestation seq {} expired {} min ago (D26)", a.seq, (now_ms - a.exp_ms) / 60_000));
     }
     Ok(())
 }
 
-/// The repo card and attestation agree (step 3) and the repo is public (step 4).
-fn card_matches(c: &Card, a: &Attestation) -> R<()> {
-    let b = c.body();
-    if c.kind != "repo" || c.entity != a.entity || c.root != a.root
-        || b.get("repo_id").and_then(Value::as_str) != Some(a.repo_id.as_str()) || c.name != a.repo_id
-    {
-        return refuse("bad-entity", "repo card and attestation disagree on entity, root or repo_id");
-    }
-    if b.get("visibility").and_then(Value::as_str) != Some("public") || b.get("publish") != Some(&Value::Bool(true)) {
-        return refuse("not-public", "repo card is not visibility public + publish true (D30/G12)");
-    }
-    Ok(())
-}
-
-/// Bundles (step 9) and the final ref state (step 10). Unbundles into `repo` (an initialised
-/// git repo the caller owns). `fetch(cid)` returns the bytes some untrusted source served.
-pub fn bundles(
-    a: &Attestation,
-    repo: &Path,
-    fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
-) -> R<BTreeMap<String, String>> {
+/// Bundles (step 10) and the final ref state (step 11). Unbundles into `repo`.
+pub fn bundles(a: &Attestation, repo: &Path, fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>) -> R<BTreeMap<String, String>> {
     let mut overlay: BTreeMap<String, String> = BTreeMap::new();
     for (idx, b) in a.bundles().iter().enumerate() {
         let bytes = fetch(&b.cid).map_err(|e| Refusal { code: "bad-bundle", msg: format!("bundle {} unavailable: {e}", b.cid) })?;
-        let got = crate::doc::sha256_tag(&bytes);
+        let got = sha256_tag(&bytes);
         if got != b.cid {
             return refuse("cid-mismatch", format!("bundle {} hashes to {got}: the source substituted its bytes", b.cid));
         }
@@ -472,7 +566,7 @@ pub fn bundles(
         }
     }
     if overlay != a.refs {
-        return refuse("refs-mismatch", format!("unbundled refs {:?} are not exactly the attested refs {:?}", overlay, a.refs));
+        return refuse("refs-mismatch", format!("unbundled refs {overlay:?} are not exactly the attested refs {:?}", a.refs));
     }
     for oid in a.refs.values() {
         if !git::has_object(repo, oid) {
@@ -485,67 +579,169 @@ pub fn bundles(
 pub struct Publication {
     pub card: Card,
     pub attestation: Attestation,
+    pub entity: EntityChain,
     pub refs: BTreeMap<String, String>,
+    /// The vectors' `chain` fact: "none" (seq 1), "one-link" (prev only), "full" (whole history),
+    /// or "unchecked" (seq > 1 and no earlier attestation available).
+    pub prev_link: String,
 }
 
-/// A whole publication, steps 1-10 in order. `repo` must be a fresh, initialised git repo.
-pub fn publication(
-    repo_card: &Signed,
-    att: &Signed,
-    prev: Option<&Signed>,
-    prev_required: bool,
-    seen: Option<i64>,
-    now_ms: i64,
-    repo: &Path,
-    fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
-) -> R<Publication> {
-    let c = card(repo_card, now_ms)?; // 1
-    let a = attestation_doc(att, now_ms)?; // 2
-    card_matches(&c, &a)?; // 3, 4
-    attestation_rules(&a, now_ms, true)?; // 5, 6, 7
-    if let Some(s) = seen {
+pub struct PubInput<'a> {
+    /// The repo card chain, oldest first (just the head is accepted too).
+    pub repo_cards: &'a [Signed],
+    pub attestation: &'a Signed,
+    pub entity_chain: &'a [Signed],
+    /// Earlier attestations, oldest first: the whole history (seq 1..n-1) or just seq n-1.
+    pub history: &'a [Signed],
+    /// Refuse (`bad-chain`) a seq > 1 attestation that comes without its predecessor.
+    pub prev_required: bool,
+    /// `history` is the whole chain from seq 1 (from the history route), not just seq n-1.
+    pub full_history: bool,
+    pub seen: Option<i64>,
+    pub now_ms: i64,
+}
+
+/// A whole publication, steps 1-12 of 13.4. `repo` must be a fresh, initialised git repo.
+pub fn publication(p: &PubInput, repo: &Path, fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>) -> R<Publication> {
+    let now = p.now_ms;
+    // 1 the repo card (card rules; its chain is walked in step 4 once the entity is known)
+    let card_links: Vec<Card> = links(p.repo_cards, now)?;
+    let c = card_links.last().unwrap().clone();
+    // 2 the attestation (steps 1-6 of the card rules)
+    let a = attestation_doc(p.attestation, now)?;
+    // 3 the card and the attestation agree
+    let body = c.body();
+    if c.kind != "repo" || c.entity != a.entity || c.root != a.root || s_of(&body, "repo_id") != a.repo_id || c.name != a.repo_id {
+        return refuse("bad-entity", "repo card and attestation disagree on entity, root or repo_id");
+    }
+    // 4 entity binding (13.3)
+    if p.entity_chain.is_empty() {
+        return refuse("unknown-entity", "no entity chain for the home");
+    }
+    let ec = entity_chain(p.entity_chain, now)?;
+    if ec.entity() != c.entity {
+        return refuse("bad-entity", "the entity chain is another entity's");
+    }
+    if card_links.len() > 1 || card_links[0].seq == 1 {
+        walk(&card_links, Some(&ec))?;
+    }
+    if c.root != ec.current_root() || a.root != ec.current_root() {
+        return refuse("stale-root", "repo card or attestation not signed under the entity's CURRENT root");
+    }
+    // 5 public + publish
+    if s_of(&body, "visibility") != "public" || body.get("publish") != Some(&Value::Bool(true)) {
+        return refuse("not-public", "repo card is not visibility public + publish true (D30/G12)");
+    }
+    // 6-8 refs, graveyard, times, freshness
+    attestation_rules(&a, now, true)?;
+    // 9 seen, chain link / history, deletions
+    if let Some(s) = p.seen {
         if s > a.seq {
             return refuse("rollback", format!("seq {} is below seq {s} already seen", a.seq));
         }
     }
-    match (&a.prev, prev) {
-        (None, _) if a.seq == 1 => {}
-        (None, _) => return refuse("bad-chain", "prev is null but seq is not 1"),
-        (Some(p), Some(psd)) => {
-            let pa = attestation_doc(psd, now_ms)?;
-            if *p != pa.cid || pa.repo_id != a.repo_id || pa.seq >= a.seq {
-                return refuse("bad-chain", "prev is not the CID of an older attestation of this repo");
-            }
-        }
-        (Some(_), None) if !prev_required => {}
-        (Some(_), None) => return refuse("bad-chain", "prev given but the previous attestation is not available"),
+    let mut hist: Vec<Attestation> = Vec::new();
+    for sd in p.history {
+        let pre = attestation_doc_issued(sd)?;
+        hist.push(pre);
     }
-    let refs = bundles(&a, repo, fetch)?; // 9, 10
-    Ok(Publication { card: c, attestation: a, refs })
+    let prev_link;
+    match (&a.prev, hist.last()) {
+        (None, _) if a.seq == 1 => prev_link = "none".to_string(),
+        (None, _) => return refuse("bad-chain", "prev is null but seq is not 1"),
+        (Some(_), None) if !p.prev_required => prev_link = "unchecked".to_string(),
+        (Some(_), None) => return refuse("bad-chain", "prev given but the previous attestation is not available"),
+        (Some(pc), Some(last)) => {
+            if *pc != last.cid || last.repo_id != a.repo_id || last.seq != a.seq - 1 {
+                return refuse("bad-chain", "prev is not the CID of the previous attestation of this repo");
+            }
+            // the earlier history, link by link, as of each link's own time
+            let full = p.full_history && hist.first().map(|h| h.seq == 1).unwrap_or(false);
+            for w in hist.windows(2) {
+                if w[1].seq != w[0].seq + 1 || w[1].prev.as_deref() != Some(w[0].cid.as_str()) || w[1].repo_id != a.repo_id {
+                    return refuse("bad-chain", format!("history seq {} does not chain to seq {}", w[1].seq, w[0].seq));
+                }
+            }
+            if let Some(h0) = hist.first() {
+                if h0.seq == 1 && h0.prev.is_some() {
+                    return refuse("bad-chain", "history seq 1 has a prev");
+                }
+            }
+            for h in &hist {
+                if h.repo_id != a.repo_id || h.entity != a.entity {
+                    return refuse("bad-chain", "history is another repo's");
+                }
+                attestation_rules(h, h.issued_ms, false)?;
+                if ec.root_at(h.issued_ms) != Some(h.root.as_str()) {
+                    return refuse("stale-root", format!("history seq {} is not under the entity's root of its time", h.seq));
+                }
+            }
+            let deleted: Vec<&String> = last.refs.keys().filter(|k| !a.refs.contains_key(*k)).collect();
+            if !deleted.is_empty() && (a.base.as_ref().map(|b| b.to) != Some(a.seq) || !a.incr.is_empty()) {
+                return refuse("deletion-needs-new-base", format!("refs {deleted:?} were deleted without a new base"));
+            }
+            prev_link = if full { "full".to_string() } else { "one-link".to_string() };
+        }
+    }
+    // 10, 11 bundles and the exact ref state
+    let refs = bundles(&a, repo, fetch)?;
+    // 12 lineage of refs/heads/<default_branch>
+    let branch = format!("refs/heads/{}", s_of(&body, "default_branch"));
+    let lineage_ok = match refs.get(&branch) {
+        Some(oid) => git::root_commit(repo, oid).map(|r| r == s_of(&body, "lineage")).unwrap_or(false),
+        None => false,
+    };
+    if !lineage_ok {
+        return refuse("bad-lineage", format!("the first-parent root of {branch} is not the card's lineage"));
+    }
+    Ok(Publication { card: c, attestation: a, entity: ec, refs, prev_link })
 }
 
-/// A whole attestation history, oldest first, for one repo under the repo card's roots.
-pub fn attestation_chain(atts: &[Signed], c: &Card, roots: &[String], now_ms: i64) -> R<Vec<Attestation>> {
-    let mut out: Vec<Attestation> = Vec::new();
-    for (i, sd) in atts.iter().enumerate() {
-        let a = attestation_doc(sd, now_ms)?;
-        if a.repo_id != c.name || a.entity != c.entity || !roots.contains(&a.root) {
-            return refuse("bad-entity", "attestation is not this repo's home's");
+/// A historic attestation: signature chain checked as of its own issuedMs.
+fn attestation_doc_issued(sd: &Signed) -> R<Attestation> {
+    let issued = canon::parse_canonical(&sd.doc).ok().and_then(|v| v["issuedMs"].as_i64()).unwrap_or(0);
+    attestation_doc(sd, issued)
+}
+
+// ------------------------------------------------------------------ sources (13.5)
+
+#[derive(Debug, PartialEq)]
+pub struct SourcesVerdict {
+    pub seq: i64,
+    pub head: usize,
+    pub lagging: Vec<usize>,
+    pub warnings: Vec<&'static str>,
+}
+
+/// Reconcile the head attestations served by several sources. Each must verify (as of its own
+/// issuedMs; freshness is the publication check's job), name the same repo and entity; the highest
+/// seq wins, lower ones are lagging; two different attestations at one seq, or one at seq+1 that
+/// does not chain to another source's seq, are `equivocation`.
+pub fn sources(atts: &[Signed]) -> R<SourcesVerdict> {
+    if atts.is_empty() {
+        return refuse("bad-seq", "no source answered");
+    }
+    let parsed: Vec<Attestation> = atts.iter().map(attestation_doc_issued).collect::<R<_>>()?;
+    for a in &parsed[1..] {
+        if a.repo_id != parsed[0].repo_id || a.entity != parsed[0].entity {
+            return refuse("bad-entity", "sources disagree on the repo or its home");
         }
-        attestation_rules(&a, now_ms, i + 1 == atts.len())?;
-        match out.last() {
-            None if a.seq != 1 || a.prev.is_some() => return refuse("bad-seq", "attestation history does not start at seq 1"),
-            None => {}
-            Some(p) if a.seq <= p.seq => return refuse("rollback", "attestation seq goes backwards"),
-            Some(p) if a.seq != p.seq + 1 || a.prev.as_deref() != Some(p.cid.as_str()) => {
-                return refuse("bad-chain", format!("attestation seq {} does not hash-link to seq {}", a.seq, p.seq))
+    }
+    for (i, x) in parsed.iter().enumerate() {
+        for y in &parsed[i + 1..] {
+            if x.seq == y.seq && x.cid != y.cid {
+                return refuse("equivocation", format!("two different attestations at seq {}", x.seq));
             }
-            _ => {}
+            for (lo, hi) in [(x, y), (y, x)] {
+                if hi.seq == lo.seq + 1 && hi.prev.as_deref() != Some(lo.cid.as_str()) {
+                    return refuse("equivocation", format!("seq {} does not chain to another source's seq {}", hi.seq, lo.seq));
+                }
+            }
         }
-        out.push(a);
     }
-    if out.is_empty() {
-        return refuse("bad-seq", "no attestation");
-    }
-    Ok(out)
+    let max = parsed.iter().map(|a| a.seq).max().unwrap();
+    let head = parsed.iter().position(|a| a.seq == max).unwrap();
+    let lagging = parsed.iter().enumerate().filter(|(_, a)| a.seq < max).map(|(i, _)| i).collect();
+    let warnings = if parsed.len() < 2 { vec!["single-source"] } else { vec![] };
+    Ok(SourcesVerdict { seq: max, head, lagging, warnings })
 }

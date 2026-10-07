@@ -50,10 +50,14 @@ exactly; ed25519 SSHSIG is deterministic. The test suite checks this.)
 
 **A card** (kind `card`): 1. canonical form (`not-canonical`), 2. `type` is `gaia-card` v1 (`bad-type`), 3. the cert chain
 (`bad-cert`, `cert-expired`), 4. the node signature (`bad-signature`), 5. `kind` is one of user, org, project, agent, repo, deck
-(`bad-kind`), 6. `expMs` is in the future (`expired`), at most 90 days after `issuedMs`, and `issuedMs` is not more than 5 minutes
+(`bad-kind`), 5a. the top level holds only the known fields (`unknown-field`; open data belongs in `body`), `name` is `""` for every kind
+except repo (`bad-name`), the `doc` text is at most 65536 UTF-8 bytes (`too-large`), 6. `expMs` is in the future (`expired`), at most 90 days after `issuedMs`, and `issuedMs` is not more than 5 minutes
 ahead (`bad-times`), 7. `next_root_hash` is a CID (`bad-next-root`), 8. kind rules: org `admins` / project `maintainers` need
 `1 <= threshold <= n` did:keys (`bad-threshold`); an agent's `body.owner.cert` must be a `gaia-cert` with cap `entity.agent`
-from `body.owner.entity` to `body.did`, unexpired and signed by the owner (`bad-cert`).
+from `body.owner.entity` to `body.did`, unexpired and signed by the owner (`bad-cert`); a repo card body needs `default_branch` and
+`lineage` (40 hex), and `repo_id == sha256:` + hex(sha256(`<lineage>\n<entity did>`)) (`malformed`, `bad-lineage`). Signatures are
+SSHSIG over **sha512 only** (`card-sshsig-sha256` is a valid OpenSSH signature that is refused: `bad-signature`). When a vector has
+`replayAtIssued`, an anchor replaying it publishes each card with its clock at that card's `issuedMs`.
 
 **A card chain** (kind `chain`, oldest first; each card must pass the card rules at `now`): the first card is `seq` 1, `prev`
 null, `entity == root` (`bad-seq`, `bad-entity`). Each next card: `seq` greater than the previous is required (`rollback`),
@@ -62,22 +66,39 @@ there must be a `rotation` object with `from`/`to` equal to the old/new root (`r
 `kind: "prerotation"`: `sha256:` of the new root DID must equal the previous card's `next_root_hash` (`rotation-not-committed`)
 and `sig` must be the NEW root's signature over the rotation statement (`bad-rotation`); or, for a **project** only,
 `kind: "threshold"`: at least `maintainers.threshold` distinct members of the PREVIOUS card's `maintainers.members` signed the
-statement (`threshold-not-met`). Any other rotation kind is `bad-rotation`. (An anchor files cards under `(entity, kind, name)`;
+statement (`threshold-not-met`). A chain's `kind` is fixed by its first card (`bad-kind`). EARLIER links are verified as of their own
+`issuedMs` (a link whose card or node certificate has since expired is still valid); only the head must be live at `now`
+(`chain-historic-links-expired`). A chain of kind `repo` has an `entityChain` input (the entity's own cards, oldest first; `[]` = none):
+each repo card must be signed under the entity's root AT ITS TIME (`unknown-entity`, `stale-root`) and needs no rotation statement of
+its own. Any other rotation kind is `bad-rotation`. (An anchor files cards under `(entity, kind, name)`;
 for the one vector where that changes the label, `expect.anchorCode` says what an anchor answers.)
 
-**A publication** (kind `publication`: a repo card, an attestation, optionally the previous attestation, the bundles by CID, an
-optional `seen` seq, and the clock): 1. the repo card passes the card rules, 2. the attestation passes steps 1-4 of the card
+**A publication** (kind `publication`: a repo card, an attestation, the home's `entityChain`, optionally the previous attestation
+(`prevAttestation`) or the whole earlier history (`history`, oldest first), the bundles by CID, an optional `seen` seq, and the
+clock): 0. the entity chain is required and verified (`unknown-entity`; another entity's chain is `bad-entity`), and the repo card
+and attestation must be signed under the entity's CURRENT root (`stale-root`), 1. the repo card passes the card rules, 2. the attestation passes steps 1-4 of the card
 rules with type `gaia-attestation`, 3. the card is `kind: repo`, same entity/root as the attestation, `body.repo_id` and the card
 `name` equal the attestation's `repo_id` (`bad-entity`), 4. `body.visibility == "public"` and `body.publish == true`
 (`not-public`), 5. every `refs` key starts `refs/heads/` or `refs/tags/` (`non-public-ref`), 6. `graveyard {digest, count}` is
 present (`no-graveyard-digest`), 7. `expMs` is at most 24 h after `issuedMs` (`bad-times`) and in the future (`stale`), 8. `seen`,
 if given, is not greater than the attestation's `seq` (`rollback`), and a non-null `prev` is the CID of the supplied previous
-attestation, which is an older attestation of the same repo (`bad-chain`); a null `prev` means `seq` 1, 9. for each bundle in
+attestation, which is an older attestation of the same repo (`bad-chain`); a null `prev` means `seq` 1; with `history`, every link is `seq` 1..n-1 chained by `prev`, each verified as of its own
+`issuedMs` under the entity's root of that time (`bad-chain`, `stale-root`), 8a. if any ref of the previous attestation is missing from
+`refs` (a deletion) the attestation must carry a NEW base (`base.seq == seq`) and no increments (`deletion-needs-new-base`), 9. for each bundle in
 order (base, then increments): the bytes hash to the attested CID (`cid-mismatch`), the length equals the attested `bytes`
 (`bad-bundle`), the file is a v2 git bundle whose header refs are heads/tags only (`non-public-ref`) and whose pack's SHA-1 trailer
 checks (`bad-bundle`), and it unbundles (`bad-bundle`), 10. the refs after unbundling all bundles (heads and tags) are exactly the
-attested `refs` (`refs-mismatch`). The graveyard digest is `sha256:` of the sorted lines `<oid> <refname>` (joined by `\n`) of the
-home's `refs/deck/graveyard/*` refs; graveyard objects are never in a bundle.
+attested `refs` (`refs-mismatch`), 11. lineage: the first-parent root commit of `refs/heads/<default_branch>` is the card's `lineage`
+(`bad-lineage`). Times: an attestation `issuedMs` more than 5 minutes ahead of the verifier is `bad-times`.
+The graveyard digest is `sha256:` of the lines `"<oid> <refname>\n"` of the home's `refs/deck/graveyard/*` refs, sorted BYTEWISE by line,
+EVERY line (the last too) LF-terminated; the empty graveyard is the digest of the empty string, count 0. Graveyard objects are never in a
+bundle.
+
+**Sources** (kind `sources`: `attestations`, the head attestation each source served): same repo and entity (`bad-entity`); the highest
+seq wins and lagging sources are listed by index (not refused); two different attestations at one seq, or a higher one at seq+1 that does
+not chain to a lower one, is `equivocation`; a single source yields the warning `single-source`.
+
+**Digest** (kind `digest`: `refs`, lines `"<oid> <refname>"` in any order): `expect` is the `{digest, count}` to compute.
 
 An **increment** bundle's header lists only the refs that changed since the base (git's `^<oid>` exclusions); the attested `refs`
 are the full state after applying it.
@@ -85,10 +106,12 @@ are the full state after applying it.
 ## Manifest
 
 ```
-{ version, now, nowISO, namespaces, repo: {repoId, rootCommit, graveyard}, vectors: [ {
-    id, group: "valid" | "invalid", kind: "card" | "chain" | "publication", description,
+{ version, now, nowISO, namespaces, repo: {repoId, rootCommit, graveyard, graveyardRefs}, vectors: [ {
+    id, group: "valid" | "invalid", kind: "card" | "chain" | "publication" | "sources" | "digest", description,
+    replayAtIssued?,
     now?,                       // verify at this clock instead of the manifest's `now`
-    inputs: { card } | { cards: [...] } | { repoCard, attestation, prevAttestation?, bundles: {cid: file}, seen? },
+    inputs: { card } | { cards: [...], entityChain? } | { repoCard, attestation, entityChain, prevAttestation?, history?, bundles: {cid: file}, seen? }
+            | { attestations: [...] } | { refs: [...] },
     expect: { ok: true, ...facts } | { ok: false, code, anchorCode?, note? } } ] }
 ```
 

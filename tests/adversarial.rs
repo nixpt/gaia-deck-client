@@ -123,10 +123,121 @@ fn incremental_publish_and_prev_link() {
     assert_eq!(a["bundles"]["incr"].as_array().unwrap().len(), 1);
     let j = w.verify().ok().json();
     assert_eq!(j["seq"], 2);
-    assert_eq!(j["prev_link"], "checked");
-    // A fresh reader cannot check prev (no history route): reported, not hidden.
+    assert_eq!(j["prev_link"], "full");
+    // A FRESH reader checks every prev link through the history route.
     let fresh = run(&w.reader.join("../fresh"), &w.mock.url, None, &["verify", &w.rid]).ok().json();
-    assert!(fresh["prev_link"].as_str().unwrap().starts_with("UNCHECKED"));
+    assert_eq!(fresh["prev_link"], "full");
+    // Against a source without the history route, a fresh reader says so instead of hiding it.
+    w.mock.store.lock().unwrap().no_history = true;
+    let o = run(&w.reader.join("../fresh2"), &w.mock.url, None, &["verify", &w.rid]);
+    assert_eq!(o.ok().json()["prev_link"], "unchecked");
+    assert!(o.stderr.contains("could not be checked"), "{}", o.stderr);
+    // A served history that does not chain is refused.
+    w.mock.store.lock().unwrap().no_history = false;
+    let first = w.mock.store.lock().unwrap().history[&w.rid][0].clone();
+    let mut v = doc(&first);
+    v["issuedMs"] = json!(v["issuedMs"].as_i64().unwrap() - 1);
+    let forged = Signed::sign(&w.node_key(), "attestation", &v).unwrap().to_json();
+    w.mock.store.lock().unwrap().history.get_mut(&w.rid).unwrap()[0] = forged;
+    run(&w.reader.join("../fresh3"), &w.mock.url, None, &["verify", &w.rid]).refused("bad-chain");
+}
+
+#[test]
+fn deletion_publishes_a_new_base() {
+    let w = world();
+    w.verify().ok();
+    git(&w.repo, &["tag", "-d", "v1"]);
+    let p = run(&w.publisher, &w.mock.url, None, &["repo", "publish", w.repo.to_str().unwrap()]).ok().json();
+    assert!(p["new_base_reason"].as_str().unwrap().contains("deleted"), "{p}");
+    let a = doc(&w.att());
+    assert_eq!(a["bundles"]["base"]["seq"], 2);
+    assert!(a["bundles"]["incr"].as_array().unwrap().is_empty());
+    let j = w.verify().ok().json();
+    assert_eq!(j["refs"].as_object().unwrap().len(), 1);
+}
+
+#[test]
+fn deletion_without_a_new_base_is_refused() {
+    let w = world();
+    w.verify().ok();
+    // A (buggy or hostile) home drops the tag but keeps the old base: refused before unbundling.
+    let first = w.att();
+    let first_cid = sha256_tag(first["doc"].as_str().unwrap().as_bytes());
+    w.resign_att(|v| {
+        v["seq"] = json!(2);
+        v["prev"] = json!(first_cid);
+        v["refs"].as_object_mut().unwrap().remove("refs/tags/v1");
+    });
+    w.verify().refused("deletion-needs-new-base");
+}
+
+#[test]
+fn stale_root_after_rotation() {
+    // The entity rotates to its pre-committed root. Anything still signed under the OLD root,
+    // e.g. by a thief holding it, is stale-root, although the repo chain itself is intact.
+    let w = world();
+    let id = Identity::load(&w.publisher).unwrap();
+    let next = id.next_root_key().unwrap();
+    let rot = card::prerotation(&next, &w.entity, &id.root, 2);
+    let mut cards = w.user_cards();
+    cards.push(foreign_card(&w, &id.next_root, &next, Some(rot)));
+    w.set_user_cards(cards);
+    w.read(&["card", "show", &w.entity]).ok();
+    w.verify().refused("stale-root");
+    // a fresh attestation by the old-root node (the thief) changes nothing
+    w.resign_att(|v| v["issuedMs"] = json!(gaia_deck::now_ms()));
+    w.verify().refused("stale-root");
+}
+
+#[test]
+fn repo_without_an_entity_chain_is_unknown_entity() {
+    let w = world();
+    w.mock.store.lock().unwrap().cards.remove(&(w.entity.clone(), "user".to_string(), String::new()));
+    w.verify().refused("unknown-entity");
+}
+
+#[test]
+fn sources_cross_check() {
+    let w = world();
+    // An honest second source with the same state: two sources, no warning.
+    let m2 = Mock::start();
+    copy_store(&w.mock, &m2);
+    let j = run(&w.reader, &w.mock.url, None, &["--mirror", &m2.url, "verify", &w.rid]).ok().json();
+    assert_eq!(j["sources"], 2);
+    assert!(j["warnings"].as_array().unwrap().is_empty(), "{j}");
+    // Alone, the reader warns single-source (not an error).
+    let o = run(&w.reader.join("../solo"), &w.mock.url, None, &["verify", &w.rid]);
+    assert!(o.ok().stderr.contains("single-source"), "{}", o.stderr);
+    // The mirror serves a different, validly signed seq-1 attestation: equivocation.
+    let mut v = doc(&w.att());
+    v["issuedMs"] = json!(v["issuedMs"].as_i64().unwrap() - 7);
+    let other = Signed::sign(&w.node_key(), "attestation", &v).unwrap().to_json();
+    m2.store.lock().unwrap().repos.get_mut(&w.rid).unwrap().1 = other;
+    run(&w.reader.join("../eq"), &w.mock.url, None, &["--mirror", &m2.url, "verify", &w.rid]).refused("equivocation");
+}
+
+#[test]
+fn a_lagging_source_is_flagged_not_refused() {
+    let w = world();
+    let m2 = Mock::start();
+    copy_store(&w.mock, &m2);
+    std::fs::write(w.repo.join("d.txt"), "d\n").unwrap();
+    git(&w.repo, &["add", "-A"]);
+    git(&w.repo, &["commit", "-qm", "newer"]);
+    run(&w.publisher, &w.mock.url, None, &["repo", "publish", w.repo.to_str().unwrap()]).ok();
+    // The reader's configured anchor is the LAGGING one; the mirror is ahead.
+    let j = run(&w.reader, &m2.url, None, &["--mirror", &w.mock.url, "verify", &w.rid]).ok().json();
+    assert_eq!(j["seq"], 2);
+    assert_eq!(j["lagging"].as_array().unwrap().len(), 1, "{j}");
+}
+
+fn copy_store(from: &Mock, to: &Mock) {
+    let f = from.store.lock().unwrap();
+    let mut t = to.store.lock().unwrap();
+    t.cards = f.cards.clone();
+    t.repos = f.repos.clone();
+    t.history = f.history.clone();
+    t.bundles = f.bundles.clone();
 }
 
 #[test]
@@ -251,7 +362,7 @@ fn equivocating_anchor() {
     let w = world();
     w.verify().ok();
     w.resign_att(|v| v["issuedMs"] = json!(v["issuedMs"].as_i64().unwrap() - 1000));
-    w.verify().refused("bad-chain");
+    w.verify().refused("equivocation");
 }
 
 #[test]

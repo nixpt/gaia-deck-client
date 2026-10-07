@@ -18,6 +18,10 @@ pub struct Store {
     pub cards: BTreeMap<(String, String, String), Vec<Value>>,
     /// repo_id -> (repoCard, attestation)
     pub repos: BTreeMap<String, (Value, Value)>,
+    /// repo_id -> every attestation published, oldest first (served by /attestations)
+    pub history: BTreeMap<String, Vec<Value>>,
+    /// serve the history route at all (an older anchor does not)
+    pub no_history: bool,
     /// cid -> bytes served (tests may overwrite with other bytes: a substituting mirror)
     pub bundles: BTreeMap<String, Vec<u8>>,
 }
@@ -36,6 +40,11 @@ impl Store {
         let key = (doc_field(&sd, "entity"), doc_field(&sd, "kind"), doc_field(&sd, "name"));
         self.cards.entry(key).or_default().push(sd);
     }
+}
+
+fn hex_sha256(b: &[u8]) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(b))
 }
 
 fn decode(s: &str) -> String {
@@ -70,6 +79,10 @@ fn handle(store: &Arc<Mutex<Store>>, method: &str, target: &str, body: &[u8]) ->
                 _ => nf(),
             }
         }
+        ("GET", ["v1", "gaia", "repos", id, "attestations"]) if !s.no_history => match s.history.get(*id) {
+            Some(h) => ok(json!({"attestations": h})),
+            None => nf(),
+        },
         ("GET", ["v1", "gaia", "repos", id]) => match s.repos.get(*id) {
             Some((c, a)) => ok(json!({"repoCard": c, "attestation": a})),
             None => nf(),
@@ -79,7 +92,11 @@ fn handle(store: &Arc<Mutex<Store>>, method: &str, target: &str, body: &[u8]) ->
             None => nf(),
         },
         ("GET", ["v1", "gaia", "search"]) => {
-            let results: Vec<Value> = s.cards.values().filter_map(|v| v.last().cloned()).map(|c| json!({"card": c, "level": "pinned"})).collect();
+            let results: Vec<Value> = s.cards.values().filter_map(|v| v.last().cloned()).map(|c| {
+                let cid = format!("sha256:{}", hex_sha256(c["doc"].as_str().unwrap().as_bytes()));
+                json!({"entity": doc_field(&c, "entity"), "kind": doc_field(&c, "kind"), "name": doc_field(&c, "name"),
+                       "handle": doc_field(&c, "handle"), "level": "pinned", "cid": cid})
+            }).collect();
             ok(json!({"results": results}))
         }
         ("POST", ["v1", "gaia", "cards"]) => {
@@ -98,9 +115,10 @@ fn handle(store: &Arc<Mutex<Store>>, method: &str, target: &str, body: &[u8]) ->
                 s.put_card(card.clone());
             }
             for b in v["bundles"].as_array().unwrap() {
-                let bytes = base64::engine::general_purpose::STANDARD.decode(b["bytes"].as_str().unwrap()).unwrap();
+                let bytes = base64::engine::general_purpose::STANDARD.decode(b["data"].as_str().unwrap()).unwrap();
                 s.bundles.insert(b["cid"].as_str().unwrap().to_string(), bytes);
             }
+            s.history.entry(id.clone()).or_default().push(v["attestation"].clone());
             s.repos.insert(id.clone(), (card, v["attestation"].clone()));
             ok(json!({"repo_id": id}))
         }

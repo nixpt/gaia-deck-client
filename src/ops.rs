@@ -1,5 +1,5 @@
-//! The commands' logic: publish and fetch cards and repos against an anchor. Everything that
-//! comes back from an anchor is re-verified (fail closed, D44); a failed check is a `Refusal`
+//! The commands' logic: publish and fetch cards and repos against anchors (GAIA.md 13.6).
+//! Everything an anchor returns is re-verified (fail closed, D44); a failed check is a `Refusal`
 //! that the CLI prints as `INTEGRITY ERROR <code>` and exits 4.
 
 use crate::anchor::{enc, Anchor, AnchorError};
@@ -8,7 +8,7 @@ use crate::doc::{sha256_tag, Signed};
 use crate::git;
 use crate::keys::{self, Identity};
 use crate::state::State;
-use crate::verify::{self, refuse, Attestation, Card, Refusal};
+use crate::verify::{self, refuse, Attestation, Card, EntityChain, Refusal};
 use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -16,13 +16,16 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const DAY_MS: i64 = 86_400_000;
+/// The non-repo kinds an entity chain can have (13.3: exactly one per entity).
+pub const ENTITY_KINDS: &[&str] = &["user", "org", "project", "agent", "deck"];
 
 pub struct Opts {
     pub insecure: bool,
     pub now_ms: i64,
+    /// Extra sources (anchors or mirrors serving 13.6) besides the main anchor.
+    pub mirrors: Vec<String>,
 }
 
-/// Turn a refusal into an error, or, with `--insecure`, into a loud warning.
 fn gate(r: Result<(), Refusal>, o: &Opts) -> Result<()> {
     match r {
         Ok(()) => Ok(()),
@@ -51,23 +54,48 @@ fn signed_list(v: &Value) -> Result<Vec<Signed>> {
 
 // ---------------------------------------------------------------- cards
 
-fn card_path(entity: &str, kind: &str, name: &str) -> String {
+/// All versions of the card `(entity, kind, name)`, oldest first; `None` if the anchor has none.
+pub fn card_versions(a: &Anchor, entity: &str, kind: &str, name: &str) -> Result<Option<Vec<Signed>>> {
     let mut p = format!("/v1/gaia/cards/{}/{}?history=1", enc(entity), enc(kind));
     if !name.is_empty() {
         p.push_str(&format!("&name={}", enc(name)));
     }
-    p
+    match a.get(&p) {
+        Ok(v) => Ok(Some(signed_list(&v["versions"]).context("card history")?)),
+        Err(e) if is_404(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
-/// Fetch a card's whole history and verify it as a chain from the inception root.
+/// The entity's one non-repo chain (its kind is whatever it is), unverified.
+pub fn entity_docs(a: &Anchor, entity: &str) -> Result<Option<Vec<Signed>>> {
+    for kind in ENTITY_KINDS {
+        if let Some(v) = card_versions(a, entity, kind, "")? {
+            return Ok(Some(v));
+        }
+    }
+    Ok(None)
+}
+
+/// Fetch and verify an entity's chain from its inception root.
+pub fn fetch_entity(a: &Anchor, entity: &str, now_ms: i64) -> Result<Option<(EntityChain, Vec<Signed>)>> {
+    match entity_docs(a, entity)? {
+        None => Ok(None),
+        Some(docs) => {
+            let ec = verify::entity_chain(&docs, now_ms)?;
+            if ec.entity() != entity {
+                return Err(Refusal { code: "bad-entity", msg: format!("asked for {entity}, got {}", ec.entity()) }.into());
+            }
+            Ok(Some((ec, docs)))
+        }
+    }
+}
+
+/// Fetch and verify any card chain (repo cards are bound to their entity chain, 13.3).
 pub fn fetch_card_chain(a: &Anchor, entity: &str, kind: &str, name: &str, now_ms: i64) -> Result<Option<Card>> {
-    let ans = match a.get(&card_path(entity, kind, name)) {
-        Ok(v) => v,
-        Err(e) if is_404(&e) => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let chain = signed_list(&ans["versions"]).context("card history")?;
-    let c = verify::chain(&chain, now_ms)?;
+    let Some(docs) = card_versions(a, entity, kind, name)? else { return Ok(None) };
+    let ent = if kind == "repo" { entity_docs(a, entity)? } else { None };
+    let c = verify::chain(&docs, ent.as_deref(), now_ms)?;
     if c.entity != entity || c.kind != kind || c.name != name {
         return Err(Refusal { code: "bad-entity", msg: format!("asked for {kind} card of {entity}, got {}", c.id()) }.into());
     }
@@ -86,8 +114,6 @@ pub fn accept_card(c: &Card, st: &mut State, o: &Opts) -> Result<()> {
         o,
     )?;
     st.set_seen(&key, c.seq);
-    // The chain was verified from the inception root (entity id), so the current root is either
-    // the inception root or reached by verified rotations: the pin follows it.
     st.set_pin(&c.entity, &c.root);
     Ok(())
 }
@@ -118,7 +144,7 @@ pub struct CardSpec {
 /// Build and sign the next version of one of our cards, given the verified current head.
 pub fn next_card(id: &Identity, cur: Option<&Card>, spec: &CardSpec, now_ms: i64) -> Result<Signed> {
     let (seq, prev) = match cur {
-        Some(c) if c.root != id.root => bail!("the published chain is under root {}, ours is {}", c.root, id.root),
+        Some(c) if c.root != id.root && spec.kind != "repo" => bail!("the published chain is under root {}, ours is {} (rotate first)", c.root, id.root),
         Some(c) => (c.seq + 1, Some(c.cid.clone())),
         None => (1, None),
     };
@@ -144,27 +170,34 @@ pub fn next_card(id: &Identity, cur: Option<&Card>, spec: &CardSpec, now_ms: i64
     Ok(sd)
 }
 
+/// Publish the next version of our entity card. Its kind is fixed by the first card (13.3).
 pub fn publish_card(a: &Anchor, id: &Identity, spec: &CardSpec, now_ms: i64) -> Result<Value> {
-    let cur = fetch_card_chain(a, &id.entity, &spec.kind, &spec.name, now_ms)?;
+    if spec.kind == "repo" {
+        bail!("repo cards are published by `repo publish`");
+    }
+    if let Some((ec, _)) = fetch_entity(a, &id.entity, now_ms)? {
+        if ec.head().kind != spec.kind {
+            return Err(Refusal { code: "bad-kind", msg: format!("this entity's chain is kind {}, not {}", ec.head().kind, spec.kind) }.into());
+        }
+    }
+    let cur = fetch_card_chain(a, &id.entity, &spec.kind, "", now_ms)?;
     let sd = next_card(id, cur.as_ref(), spec, now_ms)?;
     a.post("/v1/gaia/cards", &json!({"card": sd.to_json()}))
 }
 
-/// Search the anchor. Each hit is verified on its own and dropped (loudly) if it fails.
+/// Search the anchor (13.6: results are summaries). Each hit is re-fetched by id and verified as
+/// a chain; a hit that does not verify is dropped, loudly.
 pub fn search(a: &Anchor, q: &str, now_ms: i64) -> Result<Vec<(Card, String)>> {
     let ans = a.get(&format!("/v1/gaia/search?q={}", enc(q)))?;
     let mut out = Vec::new();
     for r in ans["results"].as_array().cloned().unwrap_or_default() {
-        let sd = match r.get("card").map(Signed::from_json) {
-            Some(Ok(sd)) => sd,
-            _ => {
-                eprintln!("dropping a search hit without a signed card");
-                continue;
+        let (entity, kind, name) = (r["entity"].as_str().unwrap_or(""), r["kind"].as_str().unwrap_or(""), r["name"].as_str().unwrap_or(""));
+        match fetch_card_chain(a, entity, kind, name, now_ms) {
+            Ok(Some(c)) if r["cid"].as_str().map(|x| x == c.cid).unwrap_or(true) => {
+                out.push((c, r["level"].as_str().unwrap_or("unverified").to_string()))
             }
-        };
-        match verify::card(&sd, now_ms) {
-            Ok(c) => out.push((c, r["level"].as_str().unwrap_or("unverified").to_string())),
-            Err(e) => eprintln!("dropping a search hit that does not verify: {e}"),
+            Ok(_) => eprintln!("dropping search hit {entity}/{kind}: the card it names is not what was listed"),
+            Err(e) => eprintln!("dropping search hit {entity}/{kind} that does not verify: {e:#}"),
         }
     }
     Ok(out)
@@ -178,138 +211,162 @@ pub fn repo_is_public(dir: &Path) -> bool {
     get("gaia.visibility") == "public" && get("gaia.publish") == "true"
 }
 
-/// What an anchor says about a repo, verified: the repo card chain and attestation history.
-pub struct RepoMeta {
-    pub card: Card,
-    pub chain: Vec<Attestation>,
+/// What one source says about a repo (unverified until `verify::publication`).
+pub struct RepoView {
+    pub source: String,
+    pub head_card: Card,
     pub card_docs: Vec<Signed>,
-    pub att_docs: Vec<Signed>,
+    pub att: Signed,
+    /// Earlier attestations (seq < head), oldest first; empty if the source serves no history.
+    pub history: Vec<Signed>,
+    pub entity_docs: Vec<Signed>,
 }
 
-pub fn fetch_repo_meta(a: &Anchor, repo_id: &str, now_ms: i64) -> Result<Option<RepoMeta>> {
+pub fn fetch_repo_view(a: &Anchor, repo_id: &str, now_ms: i64) -> Result<Option<RepoView>> {
     let ans = match a.get(&format!("/v1/gaia/repos/{}", enc(repo_id))) {
         Ok(v) => v,
         Err(e) if is_404(&e) => return Ok(None),
         Err(e) => return Err(e),
     };
-    let head_card = Signed::from_json(&ans["repoCard"]).context("anchor answer: repoCard")?;
-    let head_att = Signed::from_json(&ans["attestation"]).context("anchor answer: attestation")?;
-    // The served card must itself verify and be THIS repo's card before we follow its entity.
-    let hc = verify::card(&head_card, now_ms)?;
-    if hc.kind != "repo" || hc.name != repo_id {
-        return Err(Refusal { code: "bad-entity", msg: format!("asked for repo {repo_id}, the anchor served {}", hc.id()) }.into());
+    let head_card_sd = Signed::from_json(&ans["repoCard"]).context("anchor answer: repoCard")?;
+    let att = Signed::from_json(&ans["attestation"]).context("anchor answer: attestation")?;
+    // The served card must be THIS repo's card before we follow its entity anywhere.
+    let head_card = verify::card(&head_card_sd, now_ms)?;
+    if head_card.kind != "repo" || head_card.name != repo_id {
+        return Err(Refusal { code: "bad-entity", msg: format!("asked for repo {repo_id}, the source served {}", head_card.id()) }.into());
     }
-    // The repo card's whole history comes from the card route, filed under (entity, repo, repo_id).
-    let entity = hc.entity.clone();
-    let card_docs = signed_list(&a.get(&card_path(&entity, "repo", repo_id))?["versions"]).context("repo card history")?;
-    let card = verify::chain(&card_docs, now_ms)?;
-    if card.kind != "repo" || card.name != repo_id || card.entity != entity {
-        return Err(Refusal { code: "bad-entity", msg: format!("asked for repo {repo_id}, got {}", card.id()) }.into());
+    let entity = head_card.entity.clone();
+    let entity_docs = entity_docs(a, &entity)?.unwrap_or_default();
+    let card_docs = card_versions(a, &entity, "repo", repo_id)?.unwrap_or_else(|| vec![head_card_sd.clone()]);
+    if card_docs.last().map(|c| c.cid()) != Some(head_card_sd.cid()) {
+        return Err(Refusal { code: "bad-chain", msg: "the repo answer's card is not the newest of its history".into() }.into());
     }
-    if card.cid != head_card.cid() {
-        return Err(Refusal { code: "bad-chain", msg: "the repo answer's card is not the newest card of its history".into() }.into());
-    }
-    // The newest attestation and, when seq > 1, the previous one (`?seq=N`); if the anchor
-    // cannot serve it, a seq > 1 publication fails closed with bad-chain.
-    let head = verify::attestation_doc(&head_att, now_ms)?;
-    let mut att_docs = vec![head_att.clone()];
-    if head.seq > 1 {
-        if let Ok(p) = a.get(&format!("/v1/gaia/repos/{}?seq={}", enc(repo_id), head.seq - 1)) {
-            if let Ok(sd) = Signed::from_json(&p["attestation"]) {
-                if seq_of(&sd) == head.seq - 1 {
-                    att_docs.insert(0, sd);
-                }
-            }
-        }
-    }
-    let chain = att_docs.iter().map(|sd| verify::attestation_doc(sd, now_ms)).collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(RepoMeta { card, chain, card_docs, att_docs }))
+    let head_seq = seq_of(&att);
+    let history = match a.get(&format!("/v1/gaia/repos/{}/attestations", enc(repo_id))) {
+        Ok(v) => signed_list(&v["attestations"])?.into_iter().filter(|sd| seq_of(sd) < head_seq).collect(),
+        Err(e) if is_404(&e) => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    Ok(Some(RepoView { source: a.base.clone(), head_card, card_docs, att, history, entity_docs }))
 }
 
 pub struct Verified {
-    pub meta: RepoMeta,
-    pub refs: BTreeMap<String, String>,
-    pub home: Option<Card>,
-    pub prev_link: String,
+    pub publication: verify::Publication,
+    pub source: String,
+    pub sources: usize,
+    pub lagging: Vec<String>,
+    pub warnings: Vec<&'static str>,
 }
 
-/// Fetch + verify a public repo into `dest` (created, must not exist): card chain, the home
-/// entity's card, attestation chain, rollback vs local state, freshness, every bundle, the exact
-/// ref state, and the lineage (`repo_id` = sha256(root commit + home)).
-pub fn fetch_repo(a: &Anchor, repo_id: &str, dest: &Path, st: &mut State, o: &Opts) -> Result<Verified> {
-    let meta = fetch_repo_meta(a, repo_id, o.now_ms)?
-        .ok_or_else(|| anyhow!("the anchor has no repo {repo_id}"))?;
-    accept_card(&meta.card, st, o)?;
-    // The home entity's own card, if it has one, must agree on the current root.
-    let mut home = None;
-    for kind in ["user", "org", "project"] {
-        if let Some(ec) = fetch_card_chain(a, &meta.card.entity, kind, "", o.now_ms)? {
-            gate(
-                if ec.root != meta.card.root {
-                    refuse("bad-cert", format!("repo card root {} is not the home's current root {}", meta.card.root, ec.root))
-                } else {
-                    Ok(())
-                },
-                o,
-            )?;
-            accept_card(&ec, st, o)?;
-            home = Some(ec);
-            break;
+/// The reader's source list (13.5): the main anchor, configured mirrors, and the repo card's
+/// `body.mirrors`; at most 3, distinct.
+fn source_list(a: &Anchor, card: &Card, o: &Opts) -> Vec<String> {
+    let mut v = vec![a.base.clone()];
+    let from_card = card.body().get("mirrors").and_then(Value::as_array).cloned().unwrap_or_default();
+    for u in o.mirrors.iter().cloned().chain(from_card.iter().filter_map(|m| m["url"].as_str().map(String::from))) {
+        let u = u.trim_end_matches('/').to_string();
+        if !v.contains(&u) && v.len() < 3 {
+            v.push(u);
         }
     }
-    let n = meta.att_docs.len();
-    let head = meta.att_docs.last().unwrap().clone();
-    let head_seq = seq_of(&head);
-    // The previous attestation: from the anchor if it served one, else the one this reader
-    // verified last time. Same seq but different bytes is equivocation.
-    let mut prev = if n >= 2 { Some(meta.att_docs[n - 2].clone()) } else { None };
+    v
+}
+
+/// Fetch + verify a public repo into `dest` (created, must not exist).
+pub fn fetch_repo(a: &Anchor, repo_id: &str, dest: &Path, st: &mut State, o: &Opts) -> Result<Verified> {
+    let first = fetch_repo_view(a, repo_id, o.now_ms)?.ok_or_else(|| anyhow!("the anchor has no repo {repo_id}"))?;
+    // Sources (13.5): ask every source for its head, reconcile, take the highest.
+    let urls = source_list(a, &first.head_card, o);
+    let mut views = vec![first];
+    for u in &urls[1..] {
+        match fetch_repo_view(&Anchor::new(u), repo_id, o.now_ms) {
+            Ok(Some(v)) => views.push(v),
+            Ok(None) => eprintln!("source {u}: has no such repo"),
+            Err(e) if e.downcast_ref::<Refusal>().is_some() => return Err(e),
+            Err(e) => eprintln!("source {u}: unreachable ({e:#})"),
+        }
+    }
+    let heads: Vec<Signed> = views.iter().map(|v| v.att.clone()).collect();
+    let verdict = verify::sources(&heads)?;
+    let view = views.swap_remove(verdict.head);
+    let lagging: Vec<String> = verdict.lagging.iter().map(|i| heads_source(&heads, &urls, *i)).collect();
+    for w in &verdict.warnings {
+        eprintln!("warning: {w}: only one source answered; relying on the freshness window alone (D26)");
+    }
+    for l in &lagging {
+        eprintln!("warning: source {l} is lagging behind the newest attestation");
+    }
+    // Local state: equivocation against what this reader verified before, and rollback.
+    let head_seq = seq_of(&view.att);
+    let mut history = view.history.clone();
+    let from_route = !history.is_empty();
     if let Some(last) = st.last_attestation(repo_id) {
         let ls = seq_of(&last);
-        if ls == head_seq && last.cid() != head.cid() && !o.insecure {
-            return Err(Refusal { code: "bad-chain", msg: format!("the anchor serves a different seq {head_seq} attestation than this reader verified before (equivocation)") }.into());
+        if ls == head_seq && last.cid() != view.att.cid() {
+            gate(refuse("equivocation", format!("this reader verified a different seq {head_seq} attestation before")), o)?;
         }
-        if prev.is_none() && ls == head_seq - 1 {
-            prev = Some(last);
+        if let Some(h) = history.iter().find(|h| seq_of(h) == ls) {
+            if h.cid() != last.cid() {
+                gate(refuse("equivocation", format!("the served history disagrees at seq {ls} with what this reader verified")), o)?;
+            }
+        }
+        if history.is_empty() && ls == head_seq - 1 {
+            history.push(last);
         }
     }
-    let prev_link = match (&prev, head_seq) {
-        (_, 1) => "seq 1 (no prev)".to_string(),
-        (Some(_), _) => "checked".to_string(),
-        (None, _) => "UNCHECKED: the anchor serves no attestation history and this reader has not seen seq-1".to_string(),
-    };
     let key = format!("repo:{repo_id}");
-    let seen = Some(st.seen(&key)).filter(|s| *s > 0);
+    let seen = Some(st.seen(&key)).filter(|s| *s > 0 && !o.insecure);
     std::fs::create_dir(dest).with_context(|| format!("creating {}", dest.display()))?;
     git::git(dest, &["init", "-q"])?;
+    let src = Anchor::new(&view.source);
     let mut fetch = |cid: &str| -> Result<Vec<u8>, String> {
-        a.get_bytes(&format!("/v1/gaia/bundles/{}", enc(cid))).map_err(|e| format!("{e:#}"))
+        src.get_bytes(&format!("/v1/gaia/bundles/{}", enc(cid))).map_err(|e| format!("{e:#}"))
     };
-    let now = if o.insecure { meta.chain.last().map(|x| x.issued_ms).unwrap_or(o.now_ms) } else { o.now_ms };
-    let p = verify::publication(&meta.card.signed, &head, prev.as_ref(), false, if o.insecure { None } else { seen }, now, dest, &mut fetch)?;
-    if o.insecure && meta.chain.last().map(|x| x.exp_ms <= o.now_ms).unwrap_or(false) {
-        eprintln!("INSECURE: the newest attestation is stale; verified as of its issue time");
+    let now = if o.insecure {
+        let issued = crate::canon::parse_canonical(&view.att.doc).ok().and_then(|v| v["issuedMs"].as_i64()).unwrap_or(o.now_ms);
+        eprintln!("INSECURE: verifying as of the attestation's issue time (stale state is accepted)");
+        issued
+    } else {
+        o.now_ms
+    };
+    let p = verify::publication(
+        &verify::PubInput {
+            repo_cards: &view.card_docs,
+            attestation: &view.att,
+            entity_chain: &view.entity_docs,
+            history: &history,
+            prev_required: false,
+            full_history: from_route,
+            seen,
+            now_ms: now,
+        },
+        dest,
+        &mut fetch,
+    )?;
+    if p.prev_link == "unchecked" {
+        eprintln!("warning: the previous attestation link could not be checked (the source serves no history)");
     }
-    // The lineage: repo_id must be sha256(root commit + "\n" + home entity).
-    let branch = p.refs.keys().find(|k| *k == "refs/heads/main").or_else(|| p.refs.keys().find(|k| k.starts_with("refs/heads/")))
-        .cloned().ok_or_else(|| anyhow!("no branch attested"))?;
-    let root = git::root_commit(dest, &p.refs[&branch])?;
-    if git::repo_id(&root, &meta.card.entity) != repo_id {
-        return Err(Refusal { code: "bad-lineage", msg: format!("repo_id is not sha256(root commit {root} + home): wrong lineage or wrong home") }.into());
-    }
-    // Write exactly the attested refs; drop the import namespace; check out the branch.
+    // Write exactly the attested refs; drop the import namespace; check out the default branch.
     for (name, oid) in &p.refs {
         git::git(dest, &["update-ref", name, oid])?;
     }
     for r in git::git(dest, &["for-each-ref", "--format=%(refname)", "refs/gaia-import"])?.lines() {
         git::git(dest, &["update-ref", "-d", r])?;
     }
+    let branch = format!("refs/heads/{}", p.card.body()["default_branch"].as_str().unwrap_or("main"));
     git::git(dest, &["symbolic-ref", "HEAD", &branch])?;
     git::git(dest, &["reset", "-q", "--hard"])?;
     git::git(dest, &["config", "gaia.repo-id", repo_id])?;
-    git::git(dest, &["config", "gaia.anchor", &a.base])?;
+    git::git(dest, &["config", "gaia.anchor", &view.source])?;
+    accept_card(&p.card, st, o)?;
+    accept_card(p.entity.head(), st, o)?;
     st.set_seen(&key, p.attestation.seq);
-    st.set_last_attestation(repo_id, &head);
-    Ok(Verified { meta, refs: p.refs, home, prev_link })
+    st.set_last_attestation(repo_id, &view.att);
+    Ok(Verified { publication: p, source: view.source, sources: heads.len(), lagging, warnings: verdict.warnings })
+}
+
+fn heads_source(_heads: &[Signed], urls: &[String], i: usize) -> String {
+    urls.get(i).cloned().unwrap_or_else(|| format!("#{i}"))
 }
 
 pub struct PublishReport {
@@ -317,6 +374,7 @@ pub struct PublishReport {
     pub seq: i64,
     pub attestation_cid: String,
     pub new_bundles: Vec<(String, usize)>,
+    pub new_base_reason: Option<String>,
     pub answer: Value,
 }
 
@@ -333,44 +391,55 @@ pub fn publish_repo(a: &Anchor, id: &Identity, dir: &Path, name: &str, rebase: b
         }
         .into());
     }
+    let (ec, ent_docs) = fetch_entity(a, &id.entity, now_ms)?
+        .ok_or_else(|| anyhow!("no entity card for {} on the anchor: run `gaia-deck card publish` first (13.3)", id.entity))?;
+    if ec.current_root() != id.root {
+        bail!("the entity's current root is {}, ours is {}", ec.current_root(), id.root);
+    }
     let refs = git::public_refs(dir)?;
     if refs.is_empty() {
         bail!("nothing to publish: no branches or tags");
     }
     let head_branch = git::git(dir, &["symbolic-ref", "-q", "HEAD"]).map(|s| s.trim().to_string()).ok()
         .filter(|b| refs.contains_key(b))
-        .or_else(|| refs.keys().find(|k| k.starts_with("refs/heads/")).cloned())
-        .ok_or_else(|| anyhow!("no branch to take the lineage from"))?;
+        .ok_or_else(|| anyhow!("HEAD must be a published branch: it is the repo's default_branch"))?;
+    let default_branch = head_branch.trim_start_matches("refs/heads/").to_string();
     let lineage = git::root_commit(dir, &head_branch)?;
-    let repo_id = git::repo_id(&lineage, &id.entity);
+    let repo_id = verify::repo_id(&lineage, &id.entity);
     let graveyard = git::graveyard(dir)?;
 
-    let prev = fetch_repo_meta(a, &repo_id, now_ms)?;
-    let prev_head = prev.as_ref().and_then(|m| m.chain.last().cloned());
-    if let Some(p) = &prev_head {
-        if p.root != id.root {
-            bail!("the published attestations are under root {}, ours is {}", p.root, id.root);
+    let view = fetch_repo_view(a, &repo_id, now_ms)?;
+    let prev_head: Option<Attestation> = match &view {
+        Some(v) => {
+            let issued = crate::canon::parse_canonical(&v.att.doc).ok().and_then(|x| x["issuedMs"].as_i64()).unwrap_or(0);
+            Some(verify::attestation_doc(&v.att, issued)?)
         }
-    }
+        None => None,
+    };
     let seq = prev_head.as_ref().map(|p| p.seq + 1).unwrap_or(1);
 
     let tmpd = tempfile::tempdir()?;
     let mut new_bundles: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut base = prev_head.as_ref().filter(|_| !rebase).and_then(|p| p.base.clone());
-    let mut incr = if base.is_some() { prev_head.as_ref().unwrap().incr.clone() } else { Vec::new() };
-    if base.is_none() {
+    let deleted: Vec<String> = prev_head.as_ref().map(|p| p.refs.keys().filter(|k| !refs.contains_key(*k)).cloned().collect()).unwrap_or_default();
+    let new_base_reason = if prev_head.is_none() {
+        None
+    } else if rebase {
+        Some("--rebase".to_string())
+    } else if !deleted.is_empty() {
+        Some(format!("refs deleted {deleted:?}: a deletion forces a new base (13.2)"))
+    } else {
+        None
+    };
+    let (base, incr) = if prev_head.is_none() || new_base_reason.is_some() {
         let names: Vec<String> = refs.keys().cloned().collect();
         let bytes = git::cut_bundle(dir, &names, &[], &tmpd.path().join("base.bundle"))?;
         let cid = sha256_tag(&bytes);
-        base = Some(verify::BundleRef { cid: cid.clone(), from: None, to: seq, bytes: bytes.len() as i64 });
-        incr.clear();
+        let b = verify::BundleRef { cid: cid.clone(), from: None, to: seq, bytes: bytes.len() as i64 };
         new_bundles.push((cid, bytes));
+        (b, Vec::new())
     } else {
         let p = prev_head.as_ref().unwrap();
-        let deleted: Vec<&String> = p.refs.keys().filter(|k| !refs.contains_key(*k)).collect();
-        if !deleted.is_empty() {
-            bail!("refs deleted since the last attestation ({deleted:?}): an increment cannot express a deletion; re-run with --rebase");
-        }
+        let mut incr = p.incr.clone();
         let changed: Vec<String> = refs.iter().filter(|(k, v)| p.refs.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect();
         if !changed.is_empty() {
             let exclude: std::collections::BTreeSet<String> = p.refs.values().filter(|o| git::has_object(dir, o)).cloned().collect();
@@ -380,8 +449,8 @@ pub fn publish_repo(a: &Anchor, id: &Identity, dir: &Path, name: &str, rebase: b
             incr.push(verify::BundleRef { cid: cid.clone(), from: Some(p.seq), to: seq, bytes: bytes.len() as i64 });
             new_bundles.push((cid, bytes));
         }
-    }
-    let base = base.unwrap();
+        (p.base.clone().ok_or_else(|| anyhow!("the previous attestation has no base"))?, incr)
+    };
     let bundles = json!({
         "base": {"cid": base.cid, "seq": base.to, "bytes": base.bytes},
         "incr": incr.iter().map(|x| json!({"cid": x.cid, "from": x.from, "to": x.to, "bytes": x.bytes})).collect::<Vec<_>>(),
@@ -389,17 +458,20 @@ pub fn publish_repo(a: &Anchor, id: &Identity, dir: &Path, name: &str, rebase: b
 
     let cert = node_cert(id, now_ms)?;
     let node_key = id.node_key()?;
-    let need_card = match &prev { Some(m) => m.card.exp_ms - now_ms < 7 * DAY_MS || m.card.root != id.root, None => true };
+    let mut card_docs = view.as_ref().map(|v| v.card_docs.clone()).unwrap_or_default();
+    let cur_card = view.as_ref().map(|v| v.head_card.clone());
+    let body = json!({"repo_id": repo_id, "visibility": "public", "publish": true, "home": id.entity, "name": name,
+        "default_branch": default_branch, "lineage": lineage});
+    let need_card = match &cur_card {
+        Some(c) => c.exp_ms - now_ms < 7 * DAY_MS || c.root != id.root || c.body().get("default_branch") != body.get("default_branch"),
+        None => true,
+    };
     let card_sd = if need_card {
-        next_card(id, prev.as_ref().map(|m| &m.card), &CardSpec {
-            kind: "repo".into(),
-            name: repo_id.clone(),
-            handle: name.into(),
-            body: json!({"repo_id": repo_id, "visibility": "public", "publish": true, "home": id.entity, "name": name, "lineage": lineage}),
-            life_days: 90,
-        }, now_ms)?
+        let sd = next_card(id, cur_card.as_ref(), &CardSpec { kind: "repo".into(), name: repo_id.clone(), handle: name.into(), body, life_days: 90 }, now_ms)?;
+        card_docs.push(sd.clone());
+        sd
     } else {
-        prev.as_ref().unwrap().card.signed.clone()
+        cur_card.as_ref().unwrap().signed.clone()
     };
     let att = card::build_attestation(&id.entity, &id.root, &repo_id, seq, prev_head.as_ref().map(|p| p.cid.clone()),
         &refs, bundles, graveyard, &id.node, &cert, now_ms, now_ms + verify::ATTEST_MAX_LIFE_MS);
@@ -415,11 +487,15 @@ pub fn publish_repo(a: &Anchor, id: &Identity, dir: &Path, name: &str, rebase: b
             }
             a.get_bytes(&format!("/v1/gaia/bundles/{}", enc(cid))).map_err(|e| format!("{e:#}"))
         };
-        let prev_doc = prev_head.as_ref().map(|p| p.signed.clone());
-        verify::publication(&card_sd, &att_sd, prev_doc.as_ref(), true, None, now_ms, check.path(), &mut fetch)
-            .map_err(|e| anyhow!("self-check of our own publication failed: {e}"))?;
+        let history: Vec<Signed> = prev_head.iter().map(|p| p.signed.clone()).collect();
+        verify::publication(
+            &verify::PubInput { repo_cards: &card_docs, attestation: &att_sd, entity_chain: &ent_docs, history: &history, prev_required: true, full_history: false, seen: None, now_ms },
+            check.path(),
+            &mut fetch,
+        )
+        .map_err(|e| anyhow!("self-check of our own publication failed: {e}"))?;
     }
-    let bundles_body: Vec<Value> = new_bundles.iter().map(|(cid, b)| json!({"cid": cid, "bytes": STANDARD.encode(b)})).collect();
+    let bundles_body: Vec<Value> = new_bundles.iter().map(|(cid, b)| json!({"cid": cid, "data": STANDARD.encode(b)})).collect();
     let body = json!({"repoCard": card_sd.to_json(), "attestation": att_sd.to_json(), "bundles": bundles_body});
     let answer = a.post("/v1/gaia/repos", &body)?;
     Ok(PublishReport {
@@ -427,6 +503,7 @@ pub fn publish_repo(a: &Anchor, id: &Identity, dir: &Path, name: &str, rebase: b
         seq,
         attestation_cid: att_sd.cid(),
         new_bundles: new_bundles.iter().map(|(c, b)| (c.clone(), b.len())).collect(),
+        new_base_reason,
         answer,
     })
 }
